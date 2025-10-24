@@ -1,3 +1,9 @@
+<!-- MR 제목 : [front/back/infra/other](지라번호): MR 내용 요약
+ex) front(S13P31B104-1): 회원가입 폼 구현
+back(S13P31B104-2): JWT 유효성 오류 수정
+other(S13P31B104-3): README에 설치 가이드 추가 -->
+
+
 ## 1. 개요 (Summary)
 
 <!-- - 이번 MR에서 해결하는 **기능/버그/개선 사항**을 간단히 설명해 주세요. -->
