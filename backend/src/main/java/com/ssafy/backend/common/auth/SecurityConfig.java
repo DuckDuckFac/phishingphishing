@@ -34,7 +34,9 @@ public class SecurityConfig {
     private static final String[] AUTH_WHITELIST = {
             "/",
             "/login/oauth2/code/**",
-            "/oauth2/authorization/**"
+            "/oauth2/authorization/**",
+            "/swagger-ui/**",
+            "/v3/api-docs/**"
     };
 
     @Bean
