@@ -25,6 +25,9 @@ repositories {
 }
 
 dependencies {
+    //aop
+    implementation 'org.springframework.boot:spring-boot-starter-aop'
+    //for ov
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     //batch
     implementation 'org.springframework.boot:spring-boot-starter-batch'
