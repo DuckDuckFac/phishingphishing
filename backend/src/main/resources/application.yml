@@ -23,6 +23,7 @@ spring:
           kakao: # 'kakao'는 우리가 정하는 식별자(registrationId)입니다.
             client-id: ${KAKAO_CLIENT_ID}
             client-secret: ${KAKAO_CLIENT_SECRET}
+            client-authentication-method: client_secret_post
             scope: profile_nickname, account_email # 동의받을 사용자 정보 범위
             client-name: Kakao
             authorization-grant-type: authorization_code
@@ -30,9 +31,9 @@ spring:
 
         provider:
           kakao:
-            authorization-uri: https://kauth.kakao.com/oauth/authorize
-            token-uri: https://kauth.kakao.com/oauth/token
-            user-info-uri: https://kapi.kakao.com/v2/user/me
+            authorization-uri: "https://kauth.kakao.com/oauth/authorize"
+            token-uri: "https://kauth.kakao.com/oauth/token"
+            user-info-uri: "https://kapi.kakao.com/v2/user/me"
             user-name-attribute: id # 사용자 정보를 가져왔을 때, 사용자를 식별하는 고유 키 값
 
   jpa:
@@ -44,11 +45,14 @@ spring:
         show_sql: true
         format_sql: true
         use_sql_comments: true
-        
+
 logging:
   level:
     org.hibernate.SQL: debug
     org.hibernate.type.descriptor.sql: trace
+    org.springframework.security: trace
+
+
 jwt:
   secret: ${JWT_SECRET_KEY}
   access-token-expire-length: 1800000 # Access Token 만료 시간 (30분)
