@@ -14,7 +14,7 @@ spring:
     redis:
       host: ${REDIS_HOST}
       port: ${REDIS_PORT}
-      password: ${REDIS_PASSWORD}
+      # password: ${REDIS_PASSWORD}
 
   security:
     oauth2:
@@ -29,7 +29,7 @@ spring:
             redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
 
         provider:
-          kakao: # 위 registration의 식별자와 일치해야 함
+          kakao:
             authorization-uri: https://kauth.kakao.com/oauth/authorize
             token-uri: https://kauth.kakao.com/oauth/token
             user-info-uri: https://kapi.kakao.com/v2/user/me
@@ -44,12 +44,12 @@ spring:
         show_sql: true
         format_sql: true
         use_sql_comments: true
-  jwt:
-    secret: ${JWT_SECRET_KEY}
-    access-token-expire-length: 1800000 # Access Token 만료 시간 (30분)
-    refresh-token-expire-length: 1209600000 # Refresh Token 만료 시간 (2주)
-
+        
 logging:
   level:
     org.hibernate.SQL: debug
     org.hibernate.type.descriptor.sql: trace
+jwt:
+  secret: ${JWT_SECRET_KEY}
+  access-token-expire-length: 1800000 # Access Token 만료 시간 (30분)
+  refresh-token-expire-length: 1209600000 # Refresh Token 만료 시간 (2주)
