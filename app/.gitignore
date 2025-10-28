@@ -15,3 +15,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Cursor 에디터 관련 파일 무시
+.cursor/
+phishing.mdc
