@@ -16,6 +16,7 @@ import com.sajaguys.phishing.R
  */
 @Composable
 fun DialPadImage(
+    imageResource: Int = R.drawable.dial_pad,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -25,10 +26,10 @@ fun DialPadImage(
         contentAlignment = Alignment.Center
     ) {
         Image(
-            painter = painterResource(id = R.drawable.dial_pad),
+            painter = painterResource(id = imageResource),
             contentDescription = "전화 다이얼 패드",
             modifier = Modifier
-                .fillMaxWidth(0.65f)  //
+                .fillMaxWidth(0.65f)
                 .wrapContentHeight(),
             contentScale = ContentScale.Fit
         )
