@@ -1,0 +1,25 @@
+# 이 docker-compose 파일은 로컬 환경에서
+# 프로젝트를 빌드하고 실행하기 위해 사용됩니다.
+#
+# 실행 전, .env.local 파일에 실제 환경 변수 값을 설정해야 합니다.
+
+services:
+  # ==================================
+  # 백엔드 서비스 (phishing-backend)
+  # ==================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: phishing-backend-local
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env.local # .env.local 파일에서 환경 변수를 가져옵니다.
+    networks:
+      - phishing-net
+
+# 서비스들이 통신할 네트워크를 정의합니다.
+networks:
+  phishing-net:
+    driver: bridge
