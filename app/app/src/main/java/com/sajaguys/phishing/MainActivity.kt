@@ -14,14 +14,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
+import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecordingDirectionIntroScreen
 import com.sajaguys.phishing.ui.theme.PhishingTheme
 
 class MainActivity : ComponentActivity() {
@@ -49,12 +53,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             PhishingTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+                MainScreen()
             }
         }
     }
@@ -167,17 +166,70 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello!! $name!",
+fun MainScreen() {
+    var showRecordingScreen by remember { mutableStateOf(false) }
+    
+    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+        if (showRecordingScreen) {
+            // 자동 통화 녹음 설정 화면
+            CallRecordingDirectionIntroScreen(
+                onNext = {
+                    // 다음 단계로 이동 (추후 구현)
+                },
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else {
+            // 메인 화면 - 시작 버튼
+            Greeting(
+                onStartClick = { showRecordingScreen = true },
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
+    }
+}
+
+@Composable
+fun Greeting(
+    onStartClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
         modifier = modifier
-    )
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "피싱피싱",
+            style = MaterialTheme.typography.displayLarge,
+            modifier = Modifier.padding(bottom = 16.dp)
+        )
+        
+        Text(
+            text = "실시간 피싱 탐지 앱",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(bottom = 48.dp)
+        )
+        
+        Button(
+            onClick = onStartClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+        ) {
+            Text(
+                text = "자동 통화 녹음 설정 시작",
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+    }
 }
 
 @Preview(showBackground = true)
 @Composable
-fun GreetingPreview() {
+fun MainScreenPreview() {
     PhishingTheme {
-        Greeting("Android")
+        MainScreen()
     }
 }
