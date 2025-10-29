@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sajaguys.phishing.feature.callrecordingdirection.state.CallRecordingDirectionUiState
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.DialPadImage
-import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.MenuIconHighlight
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.NavigationButtons
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.StepIndicator
 
@@ -22,7 +21,8 @@ import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.StepInd
  */
 @Composable
 fun CallRecordingDirectionIntroScreen(
-    onCompleted: () -> Unit = {},
+    onNext: () -> Unit = {},
+    onPrevious: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // Screen 안에서 State로 단계 관리
@@ -34,11 +34,11 @@ fun CallRecordingDirectionIntroScreen(
         when (state.currentStep) {
             1 -> IntroContent(
                 onNext = { state = state.copy(currentStep = 2) },
-                onPrevious = onCompleted,
+                onPrevious = onPrevious,
                 modifier = Modifier.padding(innerPadding)
             )
             2 -> SettingsContent(
-                onNext = onCompleted,
+                onNext = onNext,
                 onPrevious = { state = state.copy(currentStep = 1) },
                 modifier = Modifier.padding(innerPadding)
             )
@@ -126,7 +126,6 @@ private fun IntroContent(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(end = 8.dp)
                 )
-                MenuIconHighlight()
             }
         }
         

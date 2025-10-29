@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.sp
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.DialPadImage
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.NavigationButtons
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.StepIndicator
-import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.MenuIconHighlight
 
 /**
  * 자동 통화 녹음 설정 - 두 번째 화면
