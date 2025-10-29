@@ -11,14 +11,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.lifecycleScope
+import androidx.compose.ui.platform.LocalContext
 import com.sajaguys.phishing.auth.TokenManager
-import kotlinx.coroutines.flow.first
+import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.launch
+import com.kakao.sdk.auth.model.OAuthToken
+import com.kakao.sdk.user.UserApiClient
+import com.kakao.sdk.common.KakaoSdk
+import com.sajaguys.phishing.ui.theme.PhishingTheme
+import android.util.Log
+import com.kakao.sdk.common.util.Utility
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.d("KAKAO", "keyHash = ${Utility.getKeyHash(this)}")
+        // 카카오 SDK 초기화
+        KakaoSdk.init(this, BuildConfig.KAKAO_APP_KEY)
+        
         enableEdgeToEdge()
         
         setContent {
@@ -36,7 +46,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun LoginOrMainScreen() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val tokenManager = remember { TokenManager(context) }
     val hasToken = remember { mutableStateOf(false) }
     val isLoading = remember { mutableStateOf(true) }
@@ -74,6 +84,8 @@ fun LoginOrMainScreen() {
 
 @Composable
 fun LoginScreen(tokenManager: TokenManager, onLoginSuccess: () -> Unit) {
+    val context = LocalContext.current
+    
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -98,11 +110,8 @@ fun LoginScreen(tokenManager: TokenManager, onLoginSuccess: () -> Unit) {
         
         Button(
             onClick = {
-                // TODO: 카카오 로그인 구현
-                // 1. 카카오 SDK로 로그인
-                // 2. 백엔드 API 호출해서 JWT 받기
-                // 3. TokenManager에 저장
-                // 4. onLoginSuccess() 호출
+                // 카카오 로그인
+                kakaoLogin(context, tokenManager, onLoginSuccess)
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -113,8 +122,45 @@ fun LoginScreen(tokenManager: TokenManager, onLoginSuccess: () -> Unit) {
     }
 }
 
+fun kakaoLogin(
+    context: android.content.Context,
+    tokenManager: TokenManager,
+    onLoginSuccess: () -> Unit
+) {
+    // 카카오 로그인 콜백
+    val callback: (OAuthToken?, Throwable?) -> Unit = { token, error ->
+        if (error != null) {
+            // 로그인 실패
+            println("카카오 로그인 실패: $error")
+        } else if (token != null) {
+            // 로그인 성공
+            println("카카오 로그인 성공: ${token.accessToken}")
+            
+            // 여기서 백엔드로 카카오 토큰 전달하고 JWT 받아야 함
+            // TODO: 백엔드 API 호출 구현
+            
+            // 임시로 onLoginSuccess 호출
+            onLoginSuccess()
+        }
+    }
+    
+    // 카카오 계정 로그인
+    UserApiClient.instance.loginWithKakaoTalk(context) { token, error ->
+        if (error != null) {
+            // 카카오톡으로 로그인 실패 시 카카오계정으로 로그인
+            UserApiClient.instance.loginWithKakaoAccount(context, callback = callback)
+        } else if (token != null) {
+            // 카카오톡 로그인 성공
+            callback(token, null)
+        }
+    }
+}
+
 @Composable
 fun MainScreen(tokenManager: TokenManager) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -133,8 +179,9 @@ fun MainScreen(tokenManager: TokenManager) {
         Button(
             onClick = {
                 // 로그아웃
-                lifecycleScope.launch {
+                coroutineScope.launch {
                     tokenManager.clearTokens()
+                    // TODO: 화면 새로고침 필요
                 }
             }
         ) {

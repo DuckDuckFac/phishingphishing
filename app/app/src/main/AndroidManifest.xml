@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    
-    <!-- 여기에 권한 추가 -->
+
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+
+    <!-- 앱이 카카오톡 설치여부 확인하려면 queries 필요 -->
+    <queries>
+        <package android:name="com.kakao.talk"/>
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -15,12 +19,26 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Phishing">
-        
-        <!-- 카카오 앱 키 추가 -->
+
+        <!-- meta-data: build.gradle에서 주입한 placeholder 사용 -->
         <meta-data
             android:name="com.kakao.sdk.AppKey"
             android:value="${KAKAO_APP_KEY}" />
-        
+
+        <!-- 카카오 인증 콜백을 받을 Activity (필수) -->
+        <activity
+            android:name="com.kakao.sdk.auth.AuthCodeHandlerActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- 스킴: kaka o{네이티브앱키} host: oauth -->
+                <data android:scheme="kakao${KAKAO_APP_KEY}" android:host="oauth" />
+            </intent-filter>
+        </activity>
+
+        <!-- 기존 MainActivity -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
