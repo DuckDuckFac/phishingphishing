@@ -20,7 +20,8 @@ import com.sajaguys.phishing.ui.theme.BlueNormal
 fun NextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    text: String = "다음"
 ) {
     Button(
         onClick = onClick,
@@ -41,7 +42,7 @@ fun NextButton(
         )
     ) {
         Text(
-            text = "다음",
+            text = text,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold
         )
@@ -88,7 +89,8 @@ fun NavigationButtons(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
     showPrevious: Boolean = true,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    nextButtonText: String = "다음"
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -104,7 +106,8 @@ fun NavigationButtons(
         NextButton(
             onClick = onNext,
             modifier = Modifier.weight(1f),
-            enabled = enabled
+            enabled = enabled,
+            text = nextButtonText
         )
     }
 }

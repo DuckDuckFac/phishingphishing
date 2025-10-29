@@ -172,7 +172,7 @@ fun MainScreen() {
     if (showCallRecordingSetup) {
         // Screen 안에서 State로 단계 관리
         CallRecordingDirectionIntroScreen(
-            onNext = { /* 다음 단계 처리 */ },
+            onNext = { showCallRecordingSetup = false },
             onPrevious = { showCallRecordingSetup = false },
             modifier = Modifier.fillMaxSize()
         )
