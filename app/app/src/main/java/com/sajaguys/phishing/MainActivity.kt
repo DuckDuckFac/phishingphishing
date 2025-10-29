@@ -26,7 +26,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecordingDirectionIntroScreen
-import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecordingDirectionSettingsScreen
 import com.sajaguys.phishing.ui.theme.PhishingTheme
 
 class MainActivity : ComponentActivity() {
@@ -168,34 +167,21 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MainScreen() {
-    var currentStep by remember { mutableStateOf(0) } // 0: 메인, 1: 첫번째, 2: 두번째
+    var showCallRecordingSetup by remember { mutableStateOf(false) }
     
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-        when (currentStep) {
-            0 -> {
-                // 메인 화면 - 시작 버튼
-                Greeting(
-                    onStartClick = { currentStep = 1 },
-                    modifier = Modifier.padding(innerPadding)
-                )
-            }
-            1 -> {
-                // 첫 번째 화면
-                CallRecordingDirectionIntroScreen(
-                    onNext = { currentStep = 2 },
-                    modifier = Modifier.padding(innerPadding)
-                )
-            }
-            2 -> {
-                // 두 번째 화면
-                CallRecordingDirectionSettingsScreen(
-                    onNext = {
-                        // 다음 단계로 이동 (추후 구현)
-                    },
-                    modifier = Modifier.padding(innerPadding)
-                )
-            }
-        }
+    if (showCallRecordingSetup) {
+        // Screen 안에서 State로 단계 관리
+        CallRecordingDirectionIntroScreen(
+            onNext = { /* Screen 내부에서 처리 */ },
+            onPrevious = { showCallRecordingSetup = false },
+            modifier = Modifier.fillMaxSize()
+        )
+    } else {
+        // 메인 화면 - 시작 버튼
+        Greeting(
+            onStartClick = { showCallRecordingSetup = true },
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 

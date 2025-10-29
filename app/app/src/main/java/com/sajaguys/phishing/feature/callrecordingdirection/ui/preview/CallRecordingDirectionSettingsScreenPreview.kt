@@ -9,7 +9,10 @@ import com.sajaguys.phishing.ui.theme.PhishingTheme
 @Composable
 fun CallRecordingDirectionSettingsScreenPreview() {
     PhishingTheme {
-        CallRecordingDirectionSettingsScreen(onNext = {})
+        CallRecordingDirectionSettingsScreen(
+            onNext = {},
+            onPrevious = {}
+        )
     }
 }
 
@@ -22,6 +25,9 @@ fun CallRecordingDirectionSettingsScreenPreview() {
 @Composable
 fun CallRecordingDirectionSettingsScreenPreviewDark() {
     PhishingTheme(darkTheme = true) {
-        CallRecordingDirectionSettingsScreen(onNext = {})
+        CallRecordingDirectionSettingsScreen(
+            onNext = {},
+            onPrevious = {}
+        )
     }
 }

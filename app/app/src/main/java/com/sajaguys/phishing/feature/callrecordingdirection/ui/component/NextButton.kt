@@ -1,5 +1,6 @@
 package com.sajaguys.phishing.feature.callrecordingdirection.ui.component
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -13,6 +14,7 @@ import com.sajaguys.phishing.ui.theme.BlueNormal
 
 /**
  * 다음 버튼 컴포넌트
+ * 파란색 배경에 흰색 텍스트
  */
 @Composable
 fun NextButton(
@@ -27,7 +29,10 @@ fun NextButton(
             .fillMaxWidth()
             .height(56.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = BlueNormal
+            containerColor = BlueNormal,
+            contentColor = Color.White,
+            disabledContainerColor = Color.Gray.copy(alpha = 0.3f),
+            disabledContentColor = Color.Gray
         ),
         shape = RoundedCornerShape(12.dp),
         elevation = ButtonDefaults.buttonElevation(
@@ -38,8 +43,68 @@ fun NextButton(
         Text(
             text = "다음",
             fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+/**
+ * 이전 버튼 컴포넌트
+ * 흰색 배경에 파란색 테두리와 파란색 텍스트
+ */
+@Composable
+fun PreviousButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .border(1.5.dp, BlueNormal, RoundedCornerShape(12.dp)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = BlueNormal,
+            disabledContentColor = Color.Gray
+        ),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Text(
+            text = "이전",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+/**
+ * 이전/다음 버튼을 함께 배치하는 컨테이너
+ */
+@Composable
+fun NavigationButtons(
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+    showPrevious: Boolean = true,
+    enabled: Boolean = true
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (showPrevious) {
+            PreviousButton(
+                onClick = onPrevious,
+                modifier = Modifier.weight(1f),
+                enabled = enabled
+            )
+        }
+        NextButton(
+            onClick = onNext,
+            modifier = Modifier.weight(1f),
+            enabled = enabled
         )
     }
 }

@@ -11,7 +11,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.DialPadImage
-import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.NextButton
+import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.NavigationButtons
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.StepIndicator
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.MenuIconHighlight
 
@@ -22,6 +22,7 @@ import com.sajaguys.phishing.feature.callrecordingdirection.ui.component.MenuIco
 @Composable
 fun CallRecordingDirectionSettingsScreen(
     onNext: () -> Unit,
+    onPrevious: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -103,9 +104,11 @@ fun CallRecordingDirectionSettingsScreen(
         
         Spacer(modifier = Modifier.weight(1f))
         
-        // 6. 하단 "다음" 버튼 - NextButton 컴포넌트 사용
-        NextButton(
-            onClick = onNext,
+        // 6. 하단 "이전/다음" 버튼 - NavigationButtons 컴포넌트 사용
+        NavigationButtons(
+            onPrevious = onPrevious,
+            onNext = onNext,
+            showPrevious = true, // 두 번째 화면이므로 이전 버튼 표시
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 24.dp)
