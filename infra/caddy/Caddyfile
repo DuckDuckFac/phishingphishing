@@ -1,0 +1,5 @@
+# Caddy reverse proxy configuration
+
+k13b104.p.ssafy.io {
+    reverse_proxy whoami:80
+}
