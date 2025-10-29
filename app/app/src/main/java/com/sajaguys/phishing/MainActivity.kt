@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -38,10 +39,13 @@ import com.kakao.sdk.common.KakaoSdk
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecordingDirectionIntroScreen
+import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
 import com.sajaguys.phishing.ui.theme.PhishingTheme
 import android.util.Log
 import com.kakao.sdk.common.util.Utility
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     companion object {
         private const val CHANNEL_ID = "phishing_detection_channel"
@@ -186,65 +190,22 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MainScreen() {
-    var showCallRecordingSetup by remember { mutableStateOf(false) }
+    var showRecordingScreen by remember { mutableStateOf(false) }
     
-    if (showCallRecordingSetup) {
-        // Screen 안에서 State로 단계 관리
-        CallRecordingDirectionIntroScreen(
-            onNext = { showCallRecordingSetup = false },
-            onPrevious = { showCallRecordingSetup = false },
-            modifier = Modifier.fillMaxSize()
-        )
-    } else {
-        // 메인 화면 - 시작 버튼
-        Greeting(
-            onStartClick = { showCallRecordingSetup = true },
-            modifier = Modifier.fillMaxSize()
-        )
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    LoginOrMainScreen()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun LoginOrMainScreen() {
-    val context = LocalContext.current
-    val tokenManager = remember { TokenManager(context) }
-    val hasToken = remember { mutableStateOf(false) }
-    val isLoading = remember { mutableStateOf(true) }
-    
-    // 토큰 확인
-    LaunchedEffect(Unit) {
-        val token = tokenManager.getAccessToken()
-        hasToken.value = !token.isNullOrEmpty()
-        isLoading.value = false
-    }
-    
-    when {
-        isLoading.value -> {
-            // 로딩 화면
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
-        }
-        hasToken.value -> {
-            // 로그인됨 - 메인 화면 (TODO: 추후 구현)
-            MainScreen(tokenManager)
-        }
-        else -> {
-            // 로그인 화면
-            LoginScreen(
-                tokenManager = tokenManager,
-                onLoginSuccess = { hasToken.value = true }
+    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+        if (showRecordingScreen) {
+            // 자동 통화 녹음 설정 화면
+            CallRecordingDirectionIntroScreen(
+                onNext = {
+                    // 다음 단계로 이동 (추후 구현)
+                },
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else {
+            // 메인 화면 - 시작 버튼
+            Greeting(
+                onStartClick = { showRecordingScreen = true },
+                modifier = Modifier.padding(innerPadding)
             )
         }
     }
@@ -326,6 +287,7 @@ fun kakaoLogin(
 
 fun Greeting(
     onStartClick: () -> Unit,
+    onTestClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -352,20 +314,29 @@ fun Greeting(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
+                .padding(bottom = 16.dp)
         ) {
             Text(
                 text = "자동 통화 녹음 설정 시작",
                 style = MaterialTheme.typography.titleMedium
             )
         }
+        
+        OutlinedButton(
+            onClick = onTestClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+        ) {
+            Text(
+                text = "피싱 감지 테스트",
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
     }
 }
 
-@Preview(showBackground = true)
 @Composable
-fun MainScreenPreview() {
-    PhishingTheme {
-        MainScreen()
 fun MainScreen(tokenManager: TokenManager) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -396,5 +367,13 @@ fun MainScreen(tokenManager: TokenManager) {
         ) {
             Text("로그아웃")
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun MainScreenPreview() {
+    PhishingTheme {
+        MainScreen()
     }
 }
