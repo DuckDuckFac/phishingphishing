@@ -389,4 +389,12 @@ $RECYCLE.BIN/
 # Windows shortcuts
 *.lnk
 
+# IDE / Android Studio
+.idea/
+**/.idea/
+*.iml
+
+# Gradle & local
+.gradle/
+local.properties
 # End of https://www.toptal.com/developers/gitignore/api/node,java,intellij,visualstudiocode,macos,windows,linux,git,dotenv
