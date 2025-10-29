@@ -35,6 +35,8 @@ cp .env.local.example .env
 - `KAKAO_CLIENT_SECRET`
 - 그 외 필요한 로컬 DB 접속 정보 등
 
+일부 환경 변수(예: `JWT_SECRET_KEY`)는 Base64로 인코딩된 문자열이어야 합니다. `.env.local.example` 파일을 참조하여 형식에 맞게 입력해주세요.
+
 ### 3. 서비스 실행
 
 아래 명령어를 실행하여 백엔드와 데이터베이스 등 모든 서비스를 시작합니다.
