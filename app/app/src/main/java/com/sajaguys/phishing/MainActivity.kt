@@ -15,35 +15,27 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
-import com.sajaguys.phishing.auth.TokenManager
-import androidx.compose.ui.text.font.FontWeight
-import kotlinx.coroutines.launch
-import com.kakao.sdk.auth.model.OAuthToken
-import com.kakao.sdk.user.UserApiClient
-import com.kakao.sdk.common.KakaoSdk
-import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
+import com.sajaguys.phishing.auth.TokenManager
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecordingDirectionIntroScreen
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
 import com.sajaguys.phishing.ui.theme.PhishingTheme
 import android.util.Log
+import com.kakao.sdk.auth.model.OAuthToken
+import com.kakao.sdk.common.KakaoSdk
 import com.kakao.sdk.common.util.Utility
+import com.kakao.sdk.user.UserApiClient
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -190,23 +182,60 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MainScreen() {
+    val context = LocalContext.current
+    val tokenManager = remember { TokenManager(context) }
+    
+    // 로그인 상태 확인
+    val isLoggedIn by tokenManager.accessToken.collectAsState(initial = null)
+    var showLoginScreen by remember { mutableStateOf(false) }
     var showRecordingScreen by remember { mutableStateOf(false) }
+    var showPhishingTest by remember { mutableStateOf(false) }
     
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-        if (showRecordingScreen) {
-            // 자동 통화 녹음 설정 화면
-            CallRecordingDirectionIntroScreen(
-                onNext = {
-                    // 다음 단계로 이동 (추후 구현)
-                },
-                modifier = Modifier.padding(innerPadding)
-            )
-        } else {
-            // 메인 화면 - 시작 버튼
-            Greeting(
-                onStartClick = { showRecordingScreen = true },
-                modifier = Modifier.padding(innerPadding)
-            )
+        when {
+            showLoginScreen -> {
+                // 로그인 화면
+                LoginScreen(
+                    tokenManager = tokenManager,
+                    onLoginSuccess = {
+                        showLoginScreen = false
+                    }
+                )
+            }
+            showPhishingTest -> {
+                // 피싱 감지 테스트 화면 (로그인 필요 없음)
+                Box(modifier = Modifier.padding(innerPadding)) {
+                    PhishingDetectionScreen()
+                }
+            }
+            showRecordingScreen -> {
+                // 자동 통화 녹음 설정 화면
+                CallRecordingDirectionIntroScreen(
+                    onNext = {
+                        // 다음 단계로 이동 (추후 구현)
+                    },
+                    modifier = Modifier.padding(innerPadding)
+                )
+            }
+            isLoggedIn != null -> {
+                // 로그인 성공 후 메인 화면
+                MainScreen(tokenManager)
+            }
+            else -> {
+                // 기본 화면 - 시작 버튼, 피싱 감지 테스트 버튼, 로그인 버튼
+                Greeting(
+                    onStartClick = { showRecordingScreen = true },
+                    onTestClick = {
+                        // 피싱 감지 테스트 화면으로 이동
+                        showPhishingTest = true
+                    },
+                    onLoginClick = {
+                        // 로그인 화면으로 이동
+                        showLoginScreen = true
+                    },
+                    modifier = Modifier.padding(innerPadding)
+                )
+            }
         }
     }
 }
@@ -285,9 +314,11 @@ fun kakaoLogin(
     }
 }
 
+@Composable
 fun Greeting(
     onStartClick: () -> Unit,
     onTestClick: () -> Unit,
+    onLoginClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -327,9 +358,22 @@ fun Greeting(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
+                .padding(bottom = 16.dp)
         ) {
             Text(
                 text = "피싱 감지 테스트",
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+        
+        Button(
+            onClick = onLoginClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+        ) {
+            Text(
+                text = "카카오 로그인",
                 style = MaterialTheme.typography.titleMedium
             )
         }
