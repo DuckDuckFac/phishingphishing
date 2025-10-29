@@ -2,6 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+
+    <!-- 앱이 카카오톡 설치여부 확인하려면 queries 필요 -->
+    <queries>
+        <package android:name="com.kakao.talk"/>
+    </queries>
+
     <!-- Notification permissions -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -20,6 +28,26 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Phishing">
+
+        <!-- meta-data: build.gradle에서 주입한 placeholder 사용 -->
+        <meta-data
+            android:name="com.kakao.sdk.AppKey"
+            android:value="${KAKAO_APP_KEY}" />
+
+        <!-- 카카오 인증 콜백을 받을 Activity (필수) -->
+        <activity
+            android:name="com.kakao.sdk.auth.AuthCodeHandlerActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- 스킴: kaka o{네이티브앱키} host: oauth -->
+                <data android:scheme="kakao${KAKAO_APP_KEY}" android:host="oauth" />
+            </intent-filter>
+        </activity>
+
+        <!-- 기존 MainActivity -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -27,7 +55,6 @@
             android:theme="@style/Theme.Phishing">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>

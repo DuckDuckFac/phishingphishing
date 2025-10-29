@@ -1,0 +1,7 @@
+services:
+  gitlab-runner:
+    image: gitlab/gitlab-runner:v18.5.0
+    container_name: gitlab-runner
+    restart: always
+    volumes:
+      - ./config:/etc/gitlab-runner
