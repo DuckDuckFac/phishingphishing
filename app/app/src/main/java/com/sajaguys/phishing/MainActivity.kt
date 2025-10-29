@@ -167,24 +167,21 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MainScreen() {
-    var showRecordingScreen by remember { mutableStateOf(false) }
+    var showCallRecordingSetup by remember { mutableStateOf(false) }
     
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-        if (showRecordingScreen) {
-            // 자동 통화 녹음 설정 화면
-            CallRecordingDirectionIntroScreen(
-                onNext = {
-                    // 다음 단계로 이동 (추후 구현)
-                },
-                modifier = Modifier.padding(innerPadding)
-            )
-        } else {
-            // 메인 화면 - 시작 버튼
-            Greeting(
-                onStartClick = { showRecordingScreen = true },
-                modifier = Modifier.padding(innerPadding)
-            )
-        }
+    if (showCallRecordingSetup) {
+        // Screen 안에서 State로 단계 관리
+        CallRecordingDirectionIntroScreen(
+            onNext = { showCallRecordingSetup = false },
+            onPrevious = { showCallRecordingSetup = false },
+            modifier = Modifier.fillMaxSize()
+        )
+    } else {
+        // 메인 화면 - 시작 버튼
+        Greeting(
+            onStartClick = { showCallRecordingSetup = true },
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
