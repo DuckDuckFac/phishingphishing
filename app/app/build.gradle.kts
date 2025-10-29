@@ -67,6 +67,12 @@ android {
     }
 }
 
+// Kapt 설정
+kapt {
+    correctErrorTypes = true
+    useBuildCache = true
+}
+
 dependencies {
     // --- AndroidX / Compose ---
     implementation(libs.androidx.core.ktx)
