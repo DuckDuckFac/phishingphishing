@@ -60,7 +60,8 @@ public class JwtUtil {
                 .subject(userDetails.getEmail()) // subject는 이메일로 설정
                 .claim("id", userDetails.getId())
                 .claim("uuid", userDetails.getUuid())
-                .claim("name", userDetails.getName()) // 'name' 클레임으로 통일
+                // .claim("name", userDetails.getName()) // 'name' 클레임으로 통일
+                .claim("name", userDetails.getUsername()) // 아래 2번에서 추가할 메서드
                 .claim("auth", authorities)
                 .issuedAt(new Date())
                 .expiration(validity)
@@ -100,7 +101,7 @@ public class JwtUtil {
         CustomUserDetails principal = new CustomUserDetails(
                 claims.get("id", Long.class),
                 claims.get("uuid", String.class),
-                claims.get("name", String.class), // 'name' 클레임으로 읽기
+                claims.get("name", String.class),
                 claims.getSubject(), // email
                 authorities
         );
@@ -149,5 +150,9 @@ public class JwtUtil {
         } catch (ExpiredJwtException e) {
             return e.getClaims(); // 토큰이 만료되어도 클레임 정보는 읽을 수 있도록 처리
         }
+    }
+
+    public String getEmailFromToken(String token) {
+        return parseClaims(token).getSubject();
     }
 }
