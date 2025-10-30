@@ -1,0 +1,13 @@
+services:
+  # Redis
+  redis-db:
+    image: redis:8.2.2
+    container_name: redis-db-production
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    networks:
+      - caddy-network
+    restart: always
+
+networks:
+  caddy-network:
+    external: true
