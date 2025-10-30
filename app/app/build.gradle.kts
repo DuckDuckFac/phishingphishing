@@ -4,7 +4,6 @@ import java.io.FileInputStream
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.kotlin.compose)
     id("kotlin-kapt")
     id("dagger.hilt.android.plugin")
 }
@@ -61,6 +60,9 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true // BuildConfig  생성
+    }
+    composeOptions {
+        kotlinCompilerExtensionVersion = "1.5.14"
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -123,4 +125,7 @@ dependencies {
     // --- Navigation / DataStore ---
     implementation("androidx.navigation:navigation-compose:2.7.6")
     implementation("androidx.datastore:datastore-preferences:1.0.0")
+    
+    // App Startup
+    implementation("androidx.startup:startup-runtime:1.1.1")
 }

@@ -28,6 +28,19 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Phishing">
+        
+        <!-- App Startup: 초기화 로직 -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false">
+            <meta-data
+                android:name="com.sajaguys.phishing.platform.startup.KakaoInitializer"
+                android:value="androidx.startup" />
+            <meta-data
+                android:name="com.sajaguys.phishing.platform.startup.NotificationsInitializer"
+                android:value="androidx.startup" />
+        </provider>
 
         <!-- meta-data: build.gradle에서 주입한 placeholder 사용 -->
         <meta-data
