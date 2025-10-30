@@ -1,3 +1,4 @@
 # Gitlab Runner
 gitlab-runner/config/
-
+docker-registry/auth/
+dockre-registry/data/

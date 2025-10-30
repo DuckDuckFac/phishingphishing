@@ -1,5 +1,11 @@
 # Caddy reverse proxy configuration
 
 k13b104.p.ssafy.io {
-    reverse_proxy whoami:80
+	handle /v2/* {
+		reverse_proxy docker-registry:5000
+	}
+
+	handle {
+		reverse_proxy whoami:80
+	}
 }
