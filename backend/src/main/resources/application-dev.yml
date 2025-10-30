@@ -1,0 +1,21 @@
+# application-dev.yml
+spring:
+  datasource:
+    url: ${MYSQL_URL}      # 개발용 DB URL
+    username: ${MYSQL_USERNAME}
+    password: ${MYSQL_PASSWORD}
+
+  jpa:
+    hibernate:
+      # 애플리케이션 실행 시 엔티티와 DB 스키마를 비교해 변경분을 반영합니다.
+      ddl-auto: update
+    properties:
+      hibernate:
+        # 실행되는 SQL 쿼리를 로그로 보여줍니다.
+        show_sql: true
+
+logging:
+  level:
+    org.hibernate.SQL: debug
+    org.hibernate.type.descriptor.sql: trace
+    org.springframework.security: trace

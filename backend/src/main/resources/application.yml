@@ -1,13 +1,13 @@
+# 공통설정
 spring:
   application:
     name: backend
 
+  # 데이터베이스 드라이버와 같이 모든 환경에서 공통적인 부분만 남깁니다.
   datasource:
-    url: ${MYSQL_URL}
-    username: ${MYSQL_USERNAME}
-    password: ${MYSQL_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
+  # Mongo, Redis 설정은 환경 변수로 관리되므로 공통 파일에 둡니다.
   data:
     mongodb:
       uri: ${MONGO_DB_URL}
@@ -16,43 +16,35 @@ spring:
       port: ${REDIS_PORT}
       password: ${REDIS_PASSWORD}
 
+  # OAuth 설정은 일반적으로 모든 환경에서 동일한 구조를 가집니다.
   security:
     oauth2:
       client:
         registration:
-          kakao: # 'kakao'는 우리가 정하는 식별자(registrationId)입니다.
+          kakao:
             client-id: ${KAKAO_CLIENT_ID}
             client-secret: ${KAKAO_CLIENT_SECRET}
             client-authentication-method: client_secret_post
-            scope: profile_nickname, account_email # 동의받을 사용자 정보 범위
+            scope: profile_nickname, account_email
             client-name: Kakao
             authorization-grant-type: authorization_code
             redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
-
         provider:
           kakao:
             authorization-uri: "https://kauth.kakao.com/oauth/authorize"
             token-uri: "https://kauth.kakao.com/oauth/token"
             user-info-uri: "https://kapi.kakao.com/v2/user/me"
-            user-name-attribute: id # 사용자 정보를 가져왔을 때, 사용자를 식별하는 고유 키 값
+            user-name-attribute: id
 
   jpa:
-    hibernate:
-      ddl-auto: update
-
     properties:
       hibernate:
-        show_sql: true
+        # SQL 포맷 관련 설정은 공통으로 가져갑니다.
         format_sql: true
         use_sql_comments: true
 
-logging:
-  level:
-    org.hibernate.SQL: debug
-    org.hibernate.type.descriptor.sql: trace
-    # org.springframework.security: trace
-
+# JWT 비밀키는 환경변수로, 만료 시간은 공통으로 설정합니다.
 jwt:
   secret: ${JWT_SECRET_KEY}
-  access-token-expire-length: 1800000 # Access Token 만료 시간 (30분)
-  refresh-token-expire-length: 1209600000 # Refresh Token 만료 시간 (2주)
+  access-token-expire-length: 1800000    # 30분
+  refresh-token-expire-length: 1209600000 # 2주
