@@ -27,4 +27,14 @@ interface AuthApiService {
     suspend fun logout(
         @Header("Authorization") accessToken: String
     ): Response<Void>
+    
+    /**
+     * 카카오 로그인 API
+     * @param kakaoAccessToken 카카오 액세스 토큰
+     * @return 백엔드 JWT 토큰
+     */
+    @POST("/api/v1/auth/kakao")
+    suspend fun loginWithKakao(
+        @Header("Authorization") kakaoAccessToken: String
+    ): Response<LoginResponse>
 }

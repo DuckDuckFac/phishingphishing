@@ -26,4 +26,13 @@ class AuthRepository(private val apiService: AuthApiService) {
     suspend fun logout(accessToken: String): Response<Void> {
         return apiService.logout(accessToken)
     }
+    
+    /**
+     * 카카오 로그인
+     * @param kakaoAccessToken 카카오 액세스 토큰
+     * @return 백엔드 JWT 토큰
+     */
+    suspend fun loginWithKakao(kakaoAccessToken: String): Response<LoginResponse> {
+        return apiService.loginWithKakao("Bearer $kakaoAccessToken")
+    }
 }

@@ -276,7 +276,7 @@ object OnnxInferenceHelper {
                 @Suppress("UNCHECKED_CAST")
                 val map: Map<Long, *> = when (entry) {
                     is Map<*, *> -> entry as Map<Long, *>
-                    is OnnxMap   -> (entry.value as? Map<Long, *>) ?: emptyMap()
+                    is OnnxMap   -> (entry.value as? Map<Long, *>) ?: emptyMap<Long, Any>()
                     else         -> error("Unexpected prob entry type at $i: ${entry?.javaClass?.name}")
                 }
 

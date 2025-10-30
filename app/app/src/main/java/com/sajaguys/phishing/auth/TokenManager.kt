@@ -6,15 +6,21 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * JWT 토큰을 관리하는 클래스
  * DataStore를 사용해서 토큰을 저장/로드/삭제
  */
-class TokenManager(context: Context) {
+@Singleton
+class TokenManager @Inject constructor(
+    @ApplicationContext context: Context
+) {
     
     companion object {
         // DataStore 인스턴스 생성

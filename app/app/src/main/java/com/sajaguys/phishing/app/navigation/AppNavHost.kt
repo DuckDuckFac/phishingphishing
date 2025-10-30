@@ -1,0 +1,71 @@
+package com.sajaguys.phishing.app.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.sajaguys.phishing.core.session.SessionManager
+import com.sajaguys.phishing.core.session.SessionState
+import com.sajaguys.phishing.core.session.rememberSessionState
+import com.sajaguys.phishing.feature.auth.ui.screen.LoginRoute
+import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecordingDirectionIntroScreen
+import com.sajaguys.phishing.feature.common.ui.screen.WelcomeScreen
+import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
+import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
+
+/**
+ * 앱의 네비게이션을 관리하는 NavHost
+ */
+@Composable
+fun AppNavHost() {
+    val navController = rememberNavController()
+    val session = rememberSessionState()
+    
+    NavHost(
+        navController = navController,
+        startDestination = if (session.isLoggedIn) "home" else "welcome"
+    ) {
+        composable("welcome") {
+            WelcomeScreen(
+                onStartRecording = { 
+                    navController.navigate("recording-intro") 
+                },
+                onTestPhishing = { 
+                    navController.navigate("phishing-test") 
+                },
+                onLogin = { 
+                    navController.navigate("login") 
+                }
+            )
+        }
+        
+        composable("login") {
+            LoginRoute(
+                onSuccess = {
+                    navController.navigate("home") {
+                        popUpTo("welcome") { inclusive = true }
+                    }
+                }
+            )
+        }
+        
+        composable("recording-intro") {
+            CallRecordingDirectionIntroScreen(
+                onNext = {
+                    // 다음 단계로 이동 (추후 구현)
+                }
+            )
+        }
+        
+        composable("phishing-test") {
+            PhishingDetectionScreen()
+        }
+        
+        composable("home") {
+            HomeScreen()
+        }
+    }
+}
+
