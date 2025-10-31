@@ -4,6 +4,7 @@ import java.io.FileInputStream
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
     id("kotlin-kapt")
     id("dagger.hilt.android.plugin")
 }
@@ -28,7 +29,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // local.properties에서 읽기 (먼저!)
+        // local.properties에서 읽기
         val kakaoKey = properties.getProperty("KAKAO_APP_KEY", "YOUR_KEY_HERE")
         val baseUrl = properties.getProperty("BASE_URL", "http://10.0.2.2:8080")
 
@@ -72,13 +73,13 @@ android {
 // Kapt 설정
 kapt {
     correctErrorTypes = true
-    useBuildCache = true
 }
 
 dependencies {
     // --- AndroidX / Compose ---
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation("androidx.lifecycle:lifecycle-process:2.7.0")
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
@@ -87,7 +88,7 @@ dependencies {
     implementation(libs.androidx.material3)
     
     // Notification support
-    implementation("androidx.core:core:1.10.1")
+    
     
     // ONNX Runtime for ML inference (Android AAR)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
@@ -124,7 +125,6 @@ dependencies {
 
     // --- Navigation / DataStore ---
     implementation("androidx.navigation:navigation-compose:2.7.6")
-    implementation("androidx.datastore:datastore-preferences:1.0.0")
     
     // App Startup
     implementation("androidx.startup:startup-runtime:1.1.1")
