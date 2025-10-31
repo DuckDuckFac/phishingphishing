@@ -1,5 +1,6 @@
 package com.sajaguys.phishing.platform.call
 
+import android.util.Log
 import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
@@ -22,11 +23,43 @@ object RecordingSnapshotter {
      */
     fun snapshotAndFinalize(source: File, workDir: File, outDir: File): File {
         require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
-        if (!workDir.exists()) workDir.mkdirs()
-        if (!outDir.exists()) outDir.mkdirs()
+        if (!workDir.exists()) {
+            if (!workDir.mkdirs()) {
+                throw IllegalStateException("작업 디렉토리를 생성할 수 없습니다: ${workDir.absolutePath}")
+            }
+        }
+        if (!outDir.exists()) {
+            if (!outDir.mkdirs()) {
+                throw IllegalStateException("출력 디렉토리를 생성할 수 없습니다: ${outDir.absolutePath}")
+            }
+        }
 
         val snapshot = File(workDir, source.name + ".work.src")
-        safeDeltaCopy(source, snapshot)
+        
+        Log.i("REC-TEST", "[snapshotAndFinalize] 시작")
+        Log.i("REC-TEST", "[snapshotAndFinalize] 원본: ${source.absolutePath}")
+        Log.i("REC-TEST", "[snapshotAndFinalize] 스냅샷: ${snapshot.absolutePath}")
+        Log.i("REC-TEST", "[snapshotAndFinalize] 작업 디렉토리: ${workDir.absolutePath}")
+        
+        // 파일 복사 실행
+        try {
+            safeDeltaCopy(source, snapshot)
+            Log.i("REC-TEST", "[snapshotAndFinalize] safeDeltaCopy 완료")
+        } catch (e: Exception) {
+            Log.e("REC-TEST", "[snapshotAndFinalize] safeDeltaCopy 실패", e)
+            throw IllegalStateException("스냅샷 생성 실패: ${e.message}", e)
+        }
+        
+        // 스냅샷 파일이 제대로 생성되었는지 확인
+        Log.i("REC-TEST", "[snapshotAndFinalize] 스냅샷 확인: exists=${snapshot.exists()}, isFile=${snapshot.isFile}, length=${snapshot.length()}")
+        if (!snapshot.exists() || !snapshot.isFile) {
+            throw IllegalStateException("스냅샷 파일이 생성되지 않았습니다: ${snapshot.absolutePath}")
+        }
+        if (snapshot.length() == 0L) {
+            throw IllegalStateException("스냅샷 파일이 비어있습니다: ${snapshot.absolutePath}")
+        }
+        
+        Log.i("REC-TEST", "[snapshotAndFinalize] finalizeToPlayable 호출 전")
         return RecordingFinalizer.finalizeToPlayable(snapshot, outDir)
     }
 
@@ -58,43 +91,129 @@ object RecordingSnapshotter {
 
     /**
      * 같은 소스에 대해 누적 델타만 복사하여 스냅샷을 갱신한다.
-     * 실패 시(잠금 등) 조용히 무시하여 호출측 재시도에 맡긴다.
+     * 실패 시 예외를 throw하여 호출측에서 처리하도록 한다.
      */
     private fun safeDeltaCopy(source: File, snapshot: File) {
         val key = source.absolutePath
         val last = sourcePathToOffset[key] ?: 0L
+        
+        Log.i("REC-TEST", "[safeDeltaCopy] 시작")
+        Log.i("REC-TEST", "[safeDeltaCopy] 원본 경로: ${source.absolutePath}")
+        Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷 경로: ${snapshot.absolutePath}")
+        Log.i("REC-TEST", "[safeDeltaCopy] 이전 오프셋: $last")
+        
+        // 원본 파일 접근 가능 여부 확인
+        Log.i("REC-TEST", "[safeDeltaCopy] 원본 존재 확인: ${source.exists()}")
+        if (!source.exists()) {
+            throw IllegalStateException("원본 파일이 존재하지 않습니다: ${source.absolutePath}")
+        }
+        
+        Log.i("REC-TEST", "[safeDeltaCopy] 원본 읽기 가능 확인: ${source.canRead()}")
+        if (!source.canRead()) {
+            throw IllegalStateException("원본 파일을 읽을 수 없습니다 (권한 문제): ${source.absolutePath}")
+        }
+        
+        Log.i("REC-TEST", "[safeDeltaCopy] 원본이 파일인지 확인: ${source.isFile}")
+        if (!source.isFile) {
+            throw IllegalArgumentException("원본이 파일이 아닙니다: ${source.absolutePath}")
+        }
+        
         val srcLen = source.length()
-        if (srcLen <= last) return
+        Log.i("REC-TEST", "[safeDeltaCopy] 원본 크기: $srcLen bytes")
+        
+        if (srcLen <= last) {
+            Log.i("REC-TEST", "[safeDeltaCopy] 이미 복사 완료된 것으로 보임 (srcLen=$srcLen <= last=$last)")
+            // 이미 복사 완료된 경우 기존 스냅샷 확인 후 반환
+            if (snapshot.exists() && snapshot.isFile) {
+                Log.i("REC-TEST", "[safeDeltaCopy] 기존 스냅샷이 존재하므로 스킵")
+                return
+            }
+            Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷이 없으므로 처음부터 복사 진행")
+        }
 
-        val tmp = File(snapshot.parentFile, snapshot.name + ".tmp")
-        snapshot.parentFile?.mkdirs()
+        val parentDir = snapshot.parentFile
+        if (parentDir == null) {
+            throw IllegalStateException("스냅샷 파일의 부모 디렉토리가 null입니다: ${snapshot.absolutePath}")
+        }
+        
+        Log.i("REC-TEST", "[safeDeltaCopy] 부모 디렉토리: ${parentDir.absolutePath}")
+        
+        if (!parentDir.exists()) {
+            Log.i("REC-TEST", "[safeDeltaCopy] 부모 디렉토리 생성 시도")
+            if (!parentDir.mkdirs()) {
+                throw IllegalStateException("작업 디렉토리를 생성할 수 없습니다: ${parentDir.absolutePath}")
+            }
+            Log.i("REC-TEST", "[safeDeltaCopy] 부모 디렉토리 생성 완료")
+        }
+        
+        val tmp = File(parentDir, snapshot.name + ".tmp")
+        Log.i("REC-TEST", "[safeDeltaCopy] 임시 파일: ${tmp.absolutePath}")
 
         try {
             // 기존 스냅샷이 있다면 먼저 복사
             if (snapshot.exists()) {
+                Log.i("REC-TEST", "[safeDeltaCopy] 기존 스냅샷 복사 중...")
                 FileInputStream(snapshot).channel.use { existing ->
                     RandomAccessFile(tmp, "rw").channel.use { out ->
                         transferAll(existing, out)
                     }
                 }
+                Log.i("REC-TEST", "[safeDeltaCopy] 기존 스냅샷 복사 완료")
             } else {
+                Log.i("REC-TEST", "[safeDeltaCopy] 빈 임시 파일 생성")
+                // 빈 파일 생성
                 RandomAccessFile(tmp, "rw").use { /* touch file */ }
             }
 
             // 소스에서 델타만 이어붙임
-            RandomAccessFile(source, "r").channel.use { inCh ->
-                RandomAccessFile(tmp, "rw").channel.use { out ->
-                    out.position(out.size())
-                    inCh.transferTo(last, srcLen - last, out)
+            Log.i("REC-TEST", "[safeDeltaCopy] 원본 파일에서 데이터 읽기 시작 (offset: $last, length: ${srcLen - last})")
+            try {
+                RandomAccessFile(source, "r").channel.use { inCh ->
+                    RandomAccessFile(tmp, "rw").channel.use { out ->
+                        out.position(out.size())
+                        val transferred = inCh.transferTo(last, srcLen - last, out)
+                        Log.i("REC-TEST", "[safeDeltaCopy] 전송 완료: $transferred bytes / 필요: ${srcLen - last} bytes")
+                        if (transferred < srcLen - last) {
+                            throw IllegalStateException("파일 복사가 완료되지 않았습니다. 전송됨: $transferred / 필요: ${srcLen - last}")
+                        }
+                    }
                 }
+                Log.i("REC-TEST", "[safeDeltaCopy] 데이터 읽기 완료")
+            } catch (e: java.io.FileNotFoundException) {
+                throw IllegalStateException("원본 파일을 열 수 없습니다 (권한 문제일 수 있음): ${source.absolutePath}", e)
+            } catch (e: java.nio.file.AccessDeniedException) {
+                throw IllegalStateException("원본 파일 접근이 거부되었습니다 (권한 문제): ${source.absolutePath}", e)
+            } catch (e: java.lang.SecurityException) {
+                throw IllegalStateException("원본 파일 접근 보안 예외: ${source.absolutePath}", e)
             }
 
-            if (snapshot.exists()) snapshot.delete()
-            tmp.renameTo(snapshot)
+            // 원자적 교체
+            Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷 파일 교체 시작")
+            if (snapshot.exists() && !snapshot.delete()) {
+                throw IllegalStateException("기존 스냅샷 파일을 삭제할 수 없습니다: ${snapshot.absolutePath}")
+            }
+            Log.i("REC-TEST", "[safeDeltaCopy] 임시 파일 이름 변경 시도: ${tmp.absolutePath} -> ${snapshot.absolutePath}")
+            if (!tmp.renameTo(snapshot)) {
+                throw IllegalStateException("임시 파일을 스냅샷으로 이름 변경할 수 없습니다: ${tmp.absolutePath} -> ${snapshot.absolutePath}")
+            }
+            Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷 파일 교체 완료")
+            
+            // 스냅샷 파일이 제대로 생성되었는지 확인
+            Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷 최종 확인: exists=${snapshot.exists()}, isFile=${snapshot.isFile}, length=${snapshot.length()}")
+            if (!snapshot.exists() || !snapshot.isFile) {
+                throw IllegalStateException("스냅샷 파일이 생성되지 않았습니다: ${snapshot.absolutePath}")
+            }
+            
             sourcePathToOffset[key] = srcLen
-        } catch (_: Throwable) {
-            // 읽기 중(잠금) 예외는 상위에서 재시도하도록 무시
-            if (tmp.exists()) tmp.delete()
+            Log.i("REC-TEST", "[safeDeltaCopy] 완료 (새 오프셋: $srcLen)")
+        } catch (e: Exception) {
+            Log.e("REC-TEST", "[safeDeltaCopy] 예외 발생", e)
+            // 임시 파일 정리
+            if (tmp.exists()) {
+                tmp.delete()
+            }
+            // 예외를 다시 throw하여 호출측에서 처리
+            throw IllegalStateException("파일 복사 실패: ${e.message}", e)
         }
     }
 
