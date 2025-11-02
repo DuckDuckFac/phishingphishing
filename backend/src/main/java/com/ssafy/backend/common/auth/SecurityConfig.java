@@ -36,6 +36,7 @@ public class SecurityConfig {
             // "/**",
             // "/error",
             "/login/oauth2/code/**",
+            "/login/oauth2/authorization/**", // 소셜 로그인 API (POST)
             "/oauth2/authorization/**",
             "/swagger-ui/**",
             "/v3/api-docs/**",

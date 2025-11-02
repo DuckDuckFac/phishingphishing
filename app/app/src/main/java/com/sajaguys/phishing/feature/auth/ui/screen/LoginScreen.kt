@@ -6,6 +6,8 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -13,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.sajaguys.phishing.platform.call.RecordingSnapshotter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,10 +25,12 @@ import java.io.File
 
 @Composable
 fun LoginScreen(
-    onKakaoLogin: () -> Unit
+    onKakaoLogin: () -> Unit,
+    viewModel: com.sajaguys.phishing.feature.auth.ui.viewmodel.LoginViewModel = androidx.hilt.navigation.compose.hiltViewModel()
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val uiState by viewModel.uiState.collectAsState()
     
     Column(
         modifier = Modifier
@@ -75,8 +80,26 @@ fun LoginScreen(
             
             Spacer(modifier = Modifier.height(48.dp))
             
+            // 로딩 표시
+            if (uiState.isLoading) {
+                CircularProgressIndicator(modifier = Modifier.padding(bottom = 16.dp))
+            }
+            
+            // 에러 메시지 표시
+            uiState.error?.let { error ->
+                Text(
+                    text = error,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            
             Button(
                 onClick = onKakaoLogin,
+                enabled = !uiState.isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)

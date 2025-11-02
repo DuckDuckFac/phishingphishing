@@ -12,7 +12,8 @@ fun LoginRoute(
     LoginScreen(
         onKakaoLogin = {
             viewModel.loginWithKakao(onSuccess)
-        }
+        },
+        viewModel = viewModel
     )
 }
 

@@ -30,6 +30,9 @@ object NetworkModule {
         
         return OkHttpClient.Builder()
             .addInterceptor(loggingInterceptor)
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS) // 연결 타임아웃: 30초
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS) // 읽기 타임아웃: 30초
+            .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS) // 쓰기 타임아웃: 30초
             .build()
     }
     

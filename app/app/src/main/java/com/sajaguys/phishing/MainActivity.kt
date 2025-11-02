@@ -9,8 +9,10 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,9 +50,37 @@ class MainActivity : ComponentActivity() {
                     val context = androidx.compose.ui.platform.LocalContext.current
                     val coroutineScope = rememberCoroutineScope()
                     
+                    // 권한 요청 런처
+                    val permissionLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.RequestPermission()
+                    ) { isGranted ->
+                        if (isGranted) {
+                            testRecordingRecovery(context, coroutineScope)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "권한이 필요합니다. 설정에서 권한을 허용해주세요.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                    
                     FloatingActionButton(
                         onClick = {
-                            testRecordingRecovery(context, coroutineScope)
+                            // 권한 확인 후 요청 또는 테스트 실행
+                            val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                android.Manifest.permission.READ_MEDIA_AUDIO
+                            } else {
+                                android.Manifest.permission.READ_EXTERNAL_STORAGE
+                            }
+                            
+                            if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+                                // 권한이 이미 있으면 테스트 실행
+                                testRecordingRecovery(context, coroutineScope)
+                            } else {
+                                // 권한 요청
+                                permissionLauncher.launch(permission)
+                            }
                         },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
