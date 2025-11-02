@@ -400,3 +400,14 @@ $RECYCLE.BIN/
 *.bin
 *.pth
 *.safetensors
+
+######################## STT ##########################3
+
+# STT 런타임/대용량
+ai/stt/models/
+ai/stt/input/
+ai/stt/work/
+ai/stt/output/
+
+# whisper.cpp build outputs
+ai/stt/whisper.cpp/build/

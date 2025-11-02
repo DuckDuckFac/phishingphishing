@@ -26,6 +26,7 @@ services:
 
 networks:
   caddy-network:
+    name: caddy-network
     driver: bridge
 
 volumes:

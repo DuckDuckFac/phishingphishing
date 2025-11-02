@@ -1,5 +1,27 @@
 # Caddy reverse proxy configuration
 
 k13b104.p.ssafy.io {
-    reverse_proxy whoami:80
+	handle /v2/* {
+		reverse_proxy docker-registry:5000
+	}
+
+	handle /swagger-ui* {
+		reverse_proxy backend:8080
+	}
+
+	handle /v3/api-docs* {
+		reverse_proxy backend:8080
+	}
+
+	handle /api/v1/auth* {
+		reverse_proxy backend:8080
+	}
+
+	handle /oauth2/authorization* {
+		reverse_proxy backend:8080
+	}
+
+	handle {
+		reverse_proxy whoami:80
+	}
 }
