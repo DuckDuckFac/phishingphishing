@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     
     <!-- Phone state permissions -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
@@ -71,6 +72,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 포그라운드 서비스: 통화 중 Ongoing 알림 유지 -->
+        <service
+            android:name=".platform.notification.OngoingNotificationService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- 전화앱 알림 감지 리스너 (사용자 설정에서 알림 접근 허용 필요) -->
+        <service
+            android:name=".platform.call.CallNotificationListener"
+            android:label="Phishing Notification Listener"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

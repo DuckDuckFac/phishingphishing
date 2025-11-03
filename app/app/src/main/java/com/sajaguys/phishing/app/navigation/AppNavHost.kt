@@ -14,6 +14,7 @@ import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecord
 import com.sajaguys.phishing.feature.common.ui.screen.WelcomeScreen
 import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
+import com.sajaguys.phishing.feature.stt.ui.screen.SttScreen
 
 /**
  * 앱의 네비게이션을 관리하는 NavHost
@@ -34,6 +35,9 @@ fun AppNavHost() {
                 },
                 onTestPhishing = { 
                     navController.navigate("phishing-test") 
+                },
+                onTestStt = {
+                    navController.navigate("stt-test")
                 },
                 onLogin = { 
                     navController.navigate("login") 
@@ -61,6 +65,10 @@ fun AppNavHost() {
         
         composable("phishing-test") {
             PhishingDetectionScreen()
+        }
+        
+        composable("stt-test") {
+            SttScreen()
         }
         
         composable("home") {

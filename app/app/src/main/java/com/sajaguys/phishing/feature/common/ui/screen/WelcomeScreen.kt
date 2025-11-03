@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 fun WelcomeScreen(
     onStartRecording: () -> Unit,
     onTestPhishing: () -> Unit,
+    onTestStt: () -> Unit = {},
     onLogin: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -56,6 +57,19 @@ fun WelcomeScreen(
         ) {
             Text(
                 text = "피싱 감지 테스트",
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+        
+        OutlinedButton(
+            onClick = onTestStt,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = "🎤 STT 테스트",
                 style = MaterialTheme.typography.titleMedium
             )
         }
