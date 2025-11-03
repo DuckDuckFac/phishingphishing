@@ -30,17 +30,3 @@ build-test:
     - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-61-Gitlab-Runner-설정"'
       when: on_success
     - when: never
-
-# build-test:
-#   stage: test
-#   image: docker:28.4-cli
-#   script:
-#     - echo "Running build test for merge request..."
-#     - cd backend
-#     - docker build -t phsing-backend:local-test .
-#   rules:
-#     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
-#       when: on_success
-#     - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-61-Gitlab-Runner-설정"'
-#       when: on_success
-#     - when: never
