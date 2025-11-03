@@ -411,3 +411,5 @@ ai/stt/output/
 
 # whisper.cpp build outputs
 ai/stt/whisper.cpp/build/
+
+gitattributes
