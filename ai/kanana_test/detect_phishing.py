@@ -13,6 +13,9 @@ import os
 # 또는 4-bit 양자화로 실행
 # python detect_phishing.py --quantize 4bit
 
+# 또는 8-bit 양자화로 실행
+# python detect_phishing.py --quantize 4bit
+
 # --- Few-Shot 프롬프트 템플릿 (이전과 동일) ---
 PROMPT_TEMPLATE = """당신은 주어진 텍스트가 보이스 피싱인지 판별하는 AI 전문가입니다. 아래는 한국 보이스 피싱의 주요 특징입니다.
 
