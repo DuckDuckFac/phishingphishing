@@ -27,6 +27,4 @@ build-test:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
       when: on_success
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-61-Gitlab-Runner-설정"'
-      when: on_success
     - when: never
