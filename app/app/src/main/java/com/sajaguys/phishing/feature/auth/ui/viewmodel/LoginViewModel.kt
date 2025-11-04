@@ -112,7 +112,7 @@ class LoginViewModel @Inject constructor(
                         Log.e("LoginViewModel", "타임아웃 예외", e)
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
-                            error = "서버 연결 시간이 초과되었습니다. 네트워크 상태를 확인해주세요."
+                            error = "서버 연결 시간이 초과되었습니다.\n\n확인 사항:\n• 서버가 실행 중인지 확인해주세요\n• 네트워크 연결 상태를 확인해주세요\n• 잠시 후 다시 시도해주세요"
                         )
                     } catch (e: UnknownHostException) {
                         Log.e("LoginViewModel", "호스트 확인 실패", e)
