@@ -48,3 +48,10 @@ jwt:
   secret: ${JWT_SECRET_KEY}
   access-token-expire-length: 1800000    # 30분
   refresh-token-expire-length: 1209600000 # 2주
+
+# GMS API 연동을 위한 설정
+gms:
+  api:
+    url: ${GMS_API_URL}
+    key: ${GMS_API_KEY}
+    model: ${GMS_API_MODEL}
