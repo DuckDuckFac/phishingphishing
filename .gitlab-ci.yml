@@ -82,7 +82,7 @@ android-build-test:
   script:
     - echo "Running android build test for merge request..."
     - echo "--- Checking filesystem before build ---"
-    - echo "Current directory: $(pwd)"
+    - echo "Current directory is $(pwd)"
     - echo "Listing app/app/src/main/assets/stt/ (should contain whisper.cpp)"
     - ls -lR app/app/src/main/assets/stt
     - echo "--- End of filesystem check ---"
