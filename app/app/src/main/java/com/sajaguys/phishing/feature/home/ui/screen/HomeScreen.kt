@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomeScreen(
     onNavigateToDetectionHistory: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -46,7 +47,7 @@ fun HomeScreen(
     ) {
         // 헤더
         HomeHeader(
-            onSettingsClick = { /* 설정 화면으로 이동 */ },
+            onSettingsClick = onNavigateToSettings,
             modifier = Modifier.padding(top = 24.dp, bottom = 32.dp) // 상단 패딩 증가: 16 -> 24, 하단 간격 증가: 24 -> 32
         )
         

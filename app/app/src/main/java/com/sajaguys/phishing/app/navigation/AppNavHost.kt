@@ -16,6 +16,7 @@ import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionHistory
 import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionReportScreen
 import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
+import com.sajaguys.phishing.feature.settings.ui.screen.SettingsRoute
 import com.sajaguys.phishing.feature.stt.ui.screen.SttScreen
 
 /**
@@ -80,6 +81,20 @@ fun AppNavHost() {
             HomeScreen(
                 onNavigateToDetectionHistory = {
                     navController.navigate("detection-history")
+                },
+                onNavigateToSettings = {
+                    navController.navigate("settings")
+                }
+            )
+        }
+        
+        composable("settings") {
+            SettingsRoute(
+                onBackClick = {
+                    navController.popBackStack()
+                },
+                onAutoRecordingClick = {
+                    navController.navigate("recording-intro")
                 }
             )
         }
