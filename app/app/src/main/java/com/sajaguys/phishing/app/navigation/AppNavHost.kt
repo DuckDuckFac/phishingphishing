@@ -41,6 +41,9 @@ fun AppNavHost() {
                 },
                 onLogin = { 
                     navController.navigate("login") 
+                },
+                onNavigateToHome = {
+                    navController.navigate("home")
                 }
             )
         }
