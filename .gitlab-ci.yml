@@ -47,14 +47,15 @@ android-build-test:
     paths:
       - app/.gradle/
       - android-sdk-root/
+      - app/src/main/assets/stt/whisper.cpp/
 
   before_script:
+    - apt-get --quiet update --yes
+    - apt-get --quiet install --yes wget unzip git
     - export ANDROID_HOME="${CI_PROJECT_DIR}/android-sdk-root"
     - |
       if [ ! -d "$ANDROID_HOME/cmdline-tools" ]; then
         echo "Android SDK not found in cache, installing..."
-        apt-get --quiet update --yes
-        apt-get --quiet install --yes wget unzip
         install -d $ANDROID_HOME
         wget --no-verbose --output-document=$ANDROID_HOME/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_SDK_TOOLS}_latest.zip
         unzip -q -d "$ANDROID_HOME/cmdline-tools" "$ANDROID_HOME/cmdline-tools.zip"
@@ -62,6 +63,14 @@ android-build-test:
         echo "Android SDK installed."
       else
         echo "Android SDK found in cache."
+      fi
+    - |
+      if [ ! -d "app/src/main/assets/stt/whisper.cpp" ]; then
+        echo "whisper.cpp not found in cache, cloning..."
+        mkdir -p app/src/main/assets/stt
+        git clone --branch v1.6.2 --recursive https://github.com/ggerganov/whisper.cpp.git app/src/main/assets/stt/whisper.cpp
+      else
+        echo "whisper.cpp found in cache."
       fi
     - export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/cmdline-tools/tools/bin
     - sdkmanager --version
