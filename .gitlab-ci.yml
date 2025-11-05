@@ -68,7 +68,7 @@ android-build-test:
       if [ ! -d "app/app/src/main/assets/stt/whisper.cpp" ]; then
         echo "whisper.cpp not found in cache, cloning..."
         mkdir -p app/app/src/main/assets/stt
-        git clone --branch v1.8.2 --recursive https://github.com/ggerganov/whisper.cpp.git app/app/src/main/assets/stt/whisper.cpp
+        git clone --branch v1.8.2 --recursive --depth 1 https://github.com/ggerganov/whisper.cpp.git app/app/src/main/assets/stt/whisper.cpp
       else
         echo "whisper.cpp found in cache."
       fi
