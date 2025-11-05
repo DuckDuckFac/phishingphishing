@@ -28,6 +28,7 @@ public enum ErrorCode {
     // === 외부 서비스 관련 ===
     EXTERNAL_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "EXTERNAL_SERVICE_UNAVAILABLE", "외부 서비스를 사용할 수 없습니다."),
     EXTERNAL_API_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "EXTERNAL_API_TIMEOUT", "외부 API 호출 시간이 초과되었습니다."),
+    EXTERNAL_API_RESPONSE_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "EXTERNAL_API_RESPONSE_ERROR", "외부 API로부터 유효한 응답을 받지 못했습니다."),
 
     // === 리소스 관련 ===
     RESOURCE_CONFLICT(HttpStatus.CONFLICT, "RESOURCE_CONFLICT", "리소스 충돌이 발생했습니다."),
