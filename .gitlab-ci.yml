@@ -5,13 +5,13 @@ stages:
 # ------------------------------
 backend-build-test:
   stage: test
-  image: 
+  image:
     name: moby/buildkit:rootless
     entrypoint: [""]
 
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
-  
+
   script:
     - echo "Running build test for merge request..."
     # 'build-test'는 빌드 성공 여부만 확인하면 되므로,
@@ -23,7 +23,7 @@ backend-build-test:
         --local context=./backend \
         --local dockerfile=./backend \
         --output type=local,dest=./build-output
-    
+
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
       when: on_success
@@ -68,7 +68,7 @@ android-build-test:
       if [ ! -d "app/app/src/main/assets/stt/whisper.cpp" ]; then
         echo "whisper.cpp not found in cache, cloning..."
         mkdir -p app/app/src/main/assets/stt
-        git clone --branch v1.6.2 --recursive https://github.com/ggerganov/whisper.cpp.git app/app/src/main/assets/stt/whisper.cpp
+        git clone --branch v1.8.2 --recursive https://github.com/ggerganov/whisper.cpp.git app/app/src/main/assets/stt/whisper.cpp
       else
         echo "whisper.cpp found in cache."
       fi
