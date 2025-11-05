@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
+    onNavigateToDetectionHistory: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -56,6 +57,7 @@ fun HomeScreen(
             SuspiciousDetectionCard(
                 callCount = uiState.suspiciousCallCount,
                 messageCount = uiState.suspiciousMessageCount,
+                onClick = onNavigateToDetectionHistory,
                 modifier = Modifier.padding(bottom = 32.dp) // 간격 증가: 20 -> 32
             )
             
