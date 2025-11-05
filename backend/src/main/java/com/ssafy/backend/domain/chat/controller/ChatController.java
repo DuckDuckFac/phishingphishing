@@ -1,52 +1,39 @@
 package com.ssafy.backend.domain.chat.controller;
 
+import com.ssafy.backend.common.auth.CustomUserDetails;
 import com.ssafy.backend.domain.chat.dto.request.ChatRequestDto;
 import com.ssafy.backend.domain.chat.dto.response.ChatResponseDto;
 import com.ssafy.backend.domain.chat.service.ChatService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
-import reactor.core.publisher.Mono;
 
-/**
- * 챗봇 관련 API 요청을 처리하는 컨트롤러
- */
+@Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/chat")
+@RequestMapping("/api/v1/chat")
 public class ChatController {
 
     private final ChatService chatService;
 
-    /**
-     * 사용자의 메시지를 받아 챗봇과 대화를 진행합니다.
-     *
-     * @param userDetails 현재 로그인한 사용자 정보
-     * @param request 사용자가 보낸 메시지 DTO
-     * @return AI 모델의 응답 Mono
-     */
     @PostMapping
-    public Mono<ResponseEntity<ChatResponseDto>> chat(
-            @AuthenticationPrincipal UserDetails userDetails,
+    public ResponseEntity<ChatResponseDto> chat(
+            @AuthenticationPrincipal CustomUserDetails customUserDetails,
             @RequestBody ChatRequestDto request) {
 
-        String userId = userDetails.getUsername();
+        log.info("채팅 호출에 성공하였습니다.");
+        String userId = customUserDetails.getEmail();
 
-        return chatService.chat(userId, request)
-                .map(ResponseEntity::ok);
+        ChatResponseDto response = chatService.getChatResponse(userId, request);
+        return ResponseEntity.ok(response);
     }
 
-    /**
-     * 현재 사용자의 대화 기록을 모두 삭제합니다.
-     *
-     * @param userDetails 현재 로그인한 사용자 정보
-     * @return 성공 메시지
-     */
     @DeleteMapping("/history")
-    public ResponseEntity<String> clearChatHistory(@AuthenticationPrincipal UserDetails userDetails) {
-        String userId = userDetails.getUsername();
+    public ResponseEntity<String> clearChatHistory(
+            @AuthenticationPrincipal CustomUserDetails customUserDetails) {
+        String userId = customUserDetails.getEmail();
         chatService.clearChatHistory(userId);
         return ResponseEntity.ok("대화 기록이 성공적으로 삭제되었습니다.");
     }

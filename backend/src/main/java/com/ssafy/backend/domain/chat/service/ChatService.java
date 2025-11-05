@@ -2,7 +2,6 @@ package com.ssafy.backend.domain.chat.service;
 
 import com.ssafy.backend.domain.chat.dto.request.ChatRequestDto;
 import com.ssafy.backend.domain.chat.dto.response.ChatResponseDto;
-import reactor.core.publisher.Mono;
 
 /**
  * 챗봇 기능의 명세를 정의하는 인터페이스
@@ -17,8 +16,8 @@ public interface ChatService {
      * @param request 사용자가 입력한 메시지 DTO
      * @return AI 모델의 응답을 담은 DTO의 Mono 객체
      */
-    Mono<ChatResponseDto> chat(String userId, ChatRequestDto request);
-
+    ChatResponseDto getChatResponse(String userId, ChatRequestDto request);
+    
     /**
      * 특정 사용자의 Redis에 저장된 대화 기록을 삭제합니다.
      *
