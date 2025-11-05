@@ -64,7 +64,13 @@ fun AppNavHost() {
         composable("recording-intro") {
             CallRecordingDirectionIntroScreen(
                 onNext = {
-                    // 다음 단계로 이동 (추후 구현)
+                    // 완료 시 HomeScreen으로 이동
+                    navController.navigate("home") {
+                        popUpTo("recording-intro") { inclusive = true }
+                    }
+                },
+                onPrevious = {
+                    navController.popBackStack()
                 }
             )
         }

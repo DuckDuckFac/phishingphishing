@@ -13,6 +13,7 @@ import com.sajaguys.phishing.R
 /**
  * 다이얼 패드 이미지를 표시하는 컴포넌트
  * 이미지 파일 위치: app/src/main/res/drawable/dial_pad.png
+ * step3 이미지 크기를 기준으로 모든 이미지 크기 통일
  */
 @Composable
 fun DialPadImage(
@@ -30,6 +31,7 @@ fun DialPadImage(
             contentDescription = "전화 다이얼 패드",
             modifier = Modifier
                 .fillMaxWidth(0.65f)
+                .heightIn(max = 350.dp) // step3 이미지 크기 기준으로 최대 높이 제한
                 .wrapContentHeight(),
             contentScale = ContentScale.Fit
         )
