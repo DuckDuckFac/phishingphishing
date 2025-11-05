@@ -1,0 +1,30 @@
+stages:
+  - test
+# ------------------------------
+# Build Test for Merge Requests to dev Branch
+# ------------------------------
+build-test:
+  stage: test
+  image: 
+    name: moby/buildkit:rootless
+    entrypoint: [""]
+
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  
+  script:
+    - echo "Running build test for merge request..."
+    # 'build-test'는 빌드 성공 여부만 확인하면 되므로,
+    # 이미지를 로컬 디렉터리(잡 종료 시 사라짐)로 출력합니다.
+    # 이 방식은 레지스트리 인증(login)이 전혀 필요 없습니다.
+    - |
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=./backend \
+        --local dockerfile=./backend \
+        --output type=local,dest=./build-output
+    
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
+      when: on_success
+    - when: never
