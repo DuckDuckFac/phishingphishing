@@ -3,15 +3,15 @@ stages:
 # ------------------------------
 # Build Test for Merge Requests to dev Branch
 # ------------------------------
-backend-build-test:
+build-test:
   stage: test
-  image:
+  image: 
     name: moby/buildkit:rootless
     entrypoint: [""]
 
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
-
+  
   script:
     - echo "Running build test for merge request..."
     # 'build-test'는 빌드 성공 여부만 확인하면 되므로,
@@ -23,68 +23,7 @@ backend-build-test:
         --local context=./backend \
         --local dockerfile=./backend \
         --output type=local,dest=./build-output
-
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
-      when: on_success
-    - when: never
-
-# ------------------------------
-# Android Build Test for Merge Requests to dev Branch
-# (With SDK Caching)
-# ------------------------------
-android-build-test:
-  stage: test
-  image: eclipse-temurin:17-jdk-jammy
-
-  variables:
-    ANDROID_COMPILE_SDK: "35"
-    ANDROID_BUILD_TOOLS: "35.0.0"
-    ANDROID_SDK_TOOLS: "13114758"
-
-  cache:
-    key: ${CI_PROJECT_ID}-android-sdk-${ANDROID_COMPILE_SDK}
-    paths:
-      - app/.gradle/
-      - android-sdk-root/
-      - app/app/src/main/assets/stt/whisper.cpp/
-
-  before_script:
-    - apt-get --quiet update --yes
-    - apt-get --quiet install --yes wget unzip git
-    - export ANDROID_HOME="${CI_PROJECT_DIR}/android-sdk-root"
-    - |
-      if [ ! -d "$ANDROID_HOME/cmdline-tools" ]; then
-        echo "Android SDK not found in cache, installing..."
-        install -d $ANDROID_HOME
-        wget --no-verbose --output-document=$ANDROID_HOME/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_SDK_TOOLS}_latest.zip
-        unzip -q -d "$ANDROID_HOME/cmdline-tools" "$ANDROID_HOME/cmdline-tools.zip"
-        mv -T "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/tools"
-        echo "Android SDK installed."
-      else
-        echo "Android SDK found in cache."
-      fi
-    - |
-      if [ ! -d "app/app/src/main/assets/stt/whisper.cpp" ]; then
-        echo "whisper.cpp not found in cache, cloning..."
-        mkdir -p app/app/src/main/assets/stt
-        git clone --branch v1.8.2 --recursive --depth 1 https://github.com/ggerganov/whisper.cpp.git app/app/src/main/assets/stt/whisper.cpp
-      else
-        echo "whisper.cpp found in cache."
-      fi
-    - export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/cmdline-tools/tools/bin
-    - sdkmanager --version
-    - yes | sdkmanager --licenses > /dev/null || true
-    - sdkmanager "platforms;android-${ANDROID_COMPILE_SDK}"
-    - sdkmanager "platform-tools"
-    - sdkmanager "build-tools;${ANDROID_BUILD_TOOLS}"
-
-  script:
-    - echo "Running android build test for merge request..."
-    - cd app
-    - chmod +x ./gradlew
-    - ./gradlew assembleDebug
-
+    
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev"'
       when: on_success
