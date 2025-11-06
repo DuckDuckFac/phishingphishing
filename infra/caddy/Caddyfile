@@ -21,6 +21,10 @@ k13b104.p.ssafy.io {
 		reverse_proxy backend:8080
 	}
 
+	handle /dozzle* {
+		reverse_proxy dozzle:8080
+	}
+
 	handle {
 		reverse_proxy whoami:80
 	}
