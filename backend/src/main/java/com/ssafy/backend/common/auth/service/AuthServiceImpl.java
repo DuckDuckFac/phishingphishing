@@ -10,6 +10,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -82,18 +84,19 @@ public class AuthServiceImpl implements AuthService {
     private Map<String, Object> getKakaoUserInfo(String kakaoAccessToken) {
         try {
             HttpHeaders headers = new HttpHeaders();
-            headers.set("Authorization", "Bearer " + kakaoAccessToken);
+            headers.setBearerAuth(kakaoAccessToken);  // ⬅️ 안전한 방법
 
-            HttpEntity<String> entity = new HttpEntity<>(headers);
+            HttpEntity<?> entity = new HttpEntity<>(headers);
 
-            Map<String, Object> response = restTemplate.getForObject(
+            ResponseEntity<Map> response = restTemplate.exchange(
                     kakaoApiUrl + "/v2/user/me",
-                    Map.class,
-                    entity
+                    HttpMethod.GET,
+                    entity,
+                    Map.class
             );
 
             log.info("카카오 사용자 정보 조회 성공");
-            return response;
+            return response.getBody();
         } catch (Exception e) {
             log.error("카카오 사용자 정보 조회 실패", e);
             return null;
