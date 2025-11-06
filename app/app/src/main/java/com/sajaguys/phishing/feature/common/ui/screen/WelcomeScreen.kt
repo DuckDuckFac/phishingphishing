@@ -156,13 +156,25 @@ fun WelcomeScreen(
                     permissionLauncher.launch(permission)
                 }
             },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = "녹음 파일 복구 테스트",
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+        
+        OutlinedButton(
             onClick = onNavigateToHome,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
         ) {
             Text(
-                text = "녹음 파일 복구 테스트",
+                text = "메인 화면 바로 가기",
                 style = MaterialTheme.typography.titleMedium
             )
         }
@@ -344,10 +356,6 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                     Toast.makeText(context, errorMessage, Toast.LENGTH_LONG).show()
                 }
             }
-        }
-                text = "메인 화면 바로 가기",
-                style = MaterialTheme.typography.titleMedium
-            )
         }
     }
 }
