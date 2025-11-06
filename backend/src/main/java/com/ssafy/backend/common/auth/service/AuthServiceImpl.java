@@ -1,7 +1,10 @@
 package com.ssafy.backend.common.auth.service;
 
+import com.ssafy.backend.common.auth.dto.request.SocialLoginRequest;
 import com.ssafy.backend.common.auth.dto.response.LoginResponse;
 import com.ssafy.backend.common.auth.entity.User;
+import com.ssafy.backend.common.auth.oauth2.OAuth2UserInfo;
+import com.ssafy.backend.common.auth.oauth2.OAuth2UserInfoFactory;
 import com.ssafy.backend.common.auth.repository.UserRepository;
 import com.ssafy.backend.common.auth.utils.JwtUtil;
 import com.ssafy.backend.common.auth.CustomUserDetails;
