@@ -1,5 +1,6 @@
 package com.ssafy.backend.common.auth;
 
+import com.ssafy.backend.common.auth.oauth2.CustomFailureHandler;
 import com.ssafy.backend.common.auth.utils.JwtAuthenticationFilter;
 import com.ssafy.backend.common.auth.service.CustomOAuth2UserService;
 import com.ssafy.backend.common.auth.oauth2.CustomSuccessHandler;
@@ -30,6 +31,7 @@ public class SecurityConfig {
     private final CustomAccessDeniedHandler customAccessDeniedHandler;
     private final CustomOAuth2UserService oAuth2UserService;
     private final CustomSuccessHandler customSuccessHandler;
+    private final CustomFailureHandler customFailureHandler;
 
     private static final String[] AUTH_WHITELIST = {
             "/",
@@ -39,7 +41,9 @@ public class SecurityConfig {
             "/oauth2/authorization/**",
             "/swagger-ui/**",
             "/v3/api-docs/**",
-            "/api/v1/auth/**"
+            "/api/v1/auth/**",
+            "/api/v1/auth/callback",
+            "/api/v1/auth/mobile/callback"
     };
 
     @Bean
@@ -50,32 +54,28 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
-                // 1. CORS 설정
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .csrf(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 
-                // 2. Stateless 서버를 위한 기본 설정
-                .csrf(AbstractHttpConfigurer::disable) // CSRF 보호 비활성화
-                .formLogin(AbstractHttpConfigurer::disable) // 폼 로그인 방식 비활성화
-                .httpBasic(AbstractHttpConfigurer::disable) // HTTP Basic 인증 방식 비활성화
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)) // 세션 사용 안함
-
-                // 3. OAuth2 소셜 로그인 설정
+                // OAuth2 설정 - failureHandler 추가
                 .oauth2Login(oauth -> oauth
-                        .userInfoEndpoint(info -> info.userService(oAuth2UserService)) // 사용자 정보 처리
-                        .successHandler(customSuccessHandler) // 로그인 성공 후 JWT 발급
+                        .userInfoEndpoint(info -> info.userService(oAuth2UserService))
+                        .successHandler(customSuccessHandler)
+                        .failureHandler(customFailureHandler)  // ⬅️ 추가
                 )
 
-                // 4. API 요청에 대한 인가 규칙 및 JWT 필터 추가
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(AUTH_WHITELIST).permitAll() // 허용 목록은 인증 없이 접근 가능
-                        .anyRequest().authenticated() // 그 외 모든 요청은 인증 필요
+                        .requestMatchers(AUTH_WHITELIST).permitAll()
+                        .anyRequest().authenticated()
                 )
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class) // JWT 필터 등록
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
 
-                // 5. 예외 처리 설정
                 .exceptionHandling(exception -> exception
-                        .authenticationEntryPoint(customJwtAuthenticationEntryPoint) // 인증 실패 시 처리
-                        .accessDeniedHandler(customAccessDeniedHandler) // 인가(권한) 실패 시 처리
+                        .authenticationEntryPoint(customJwtAuthenticationEntryPoint)
+                        .accessDeniedHandler(customAccessDeniedHandler)
                 );
 
         return http.build();
