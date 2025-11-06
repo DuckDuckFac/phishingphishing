@@ -12,9 +12,9 @@ import androidx.core.content.ContextCompat
 class NotificationChannelProvider(private val context: Context) {
     
     companion object {
-        const val CHANNEL_ID = "phishing_detection_channel"
-        private const val CHANNEL_NAME = "피싱 탐지"
-        private const val CHANNEL_DESCRIPTION = "실시간 전화 탐지 알림"
+        const val CHANNEL_ID = "phishing_alert_high" // 새 채널로 중요도 재설정
+        private const val CHANNEL_NAME = "피싱 탐지 경보"
+        private const val CHANNEL_DESCRIPTION = "실시간 전화 탐지 및 경보 알림"
     }
     
     /**
@@ -25,9 +25,11 @@ class NotificationChannelProvider(private val context: Context) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = CHANNEL_DESCRIPTION
+                enableVibration(true)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
             
             val notificationManager = ContextCompat.getSystemService(

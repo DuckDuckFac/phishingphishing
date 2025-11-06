@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.sajaguys.phishing.app.navigation.AppNavHost
+<<<<<<< HEAD
 import com.sajaguys.phishing.platform.call.RecordingSnapshotter
 import com.sajaguys.phishing.ui.theme.PhishingTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -28,6 +29,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+=======
+import com.sajaguys.phishing.app.permission.PermissionRequester
+import com.sajaguys.phishing.ui.theme.PhishingTheme
+import dagger.hilt.android.AndroidEntryPoint
+import com.sajaguys.phishing.platform.notification.OngoingNotificationService
+>>>>>>> 10d5ebc40ef472ac675c4e5f44b2664ac429a995
 
 /**
  * 앱의 메인 진입점
@@ -42,6 +49,7 @@ class MainActivity : ComponentActivity() {
         
         setContent {
             PhishingTheme {
+<<<<<<< HEAD
                 Box(modifier = Modifier.fillMaxSize()) {
                     // 기존 앱 화면
                     AppNavHost()
@@ -268,10 +276,16 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                 }
                 withContext(Dispatchers.Main) {
                     Toast.makeText(context, errorMessage, Toast.LENGTH_LONG).show()
+=======
+                PermissionRequester {
+                    AppNavHost()
+>>>>>>> 10d5ebc40ef472ac675c4e5f44b2664ac429a995
                 }
             }
         }
     }
+
+    // 진단용 강제 시작 제거: 백그라운드 시작 제한 회피 및 정상 트리거 확인을 위해 비활성화
 }
 
 /**

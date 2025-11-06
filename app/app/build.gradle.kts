@@ -4,6 +4,7 @@ import java.io.FileInputStream
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
     id("kotlin-kapt")
     id("dagger.hilt.android.plugin")
 }
@@ -28,7 +29,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // local.properties에서 읽기 (먼저!)
+        // local.properties에서 읽기
         val kakaoKey = properties.getProperty("KAKAO_APP_KEY", "YOUR_KEY_HERE")
         val baseUrl = properties.getProperty("BASE_URL", "http://10.0.2.2:8080")
 
@@ -38,6 +39,25 @@ android {
         // BuildConfig 설정
         buildConfigField("String", "KAKAO_APP_KEY", "\"$kakaoKey\"")
         buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
+        
+        // CMake 설정 (Whisper JNI)
+        externalNativeBuild {
+            cmake {
+                cppFlags += listOf(
+                    "-std=c++17",
+                    "-fno-finite-math-only"
+                )
+                arguments += listOf(
+                    "-DANDROID_STL=c++_shared",
+                    "-DCMAKE_BUILD_TYPE=Release"
+                )
+            }
+        }
+        
+        ndk {
+            // arm64-v8a만 빌드 (성능 최적화)
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -61,6 +81,13 @@ android {
         compose = true
         buildConfig = true // BuildConfig  생성
     }
+    
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"
     }
@@ -72,13 +99,13 @@ android {
 // Kapt 설정
 kapt {
     correctErrorTypes = true
-    useBuildCache = true
 }
 
 dependencies {
     // --- AndroidX / Compose ---
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation("androidx.lifecycle:lifecycle-process:2.7.0")
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
@@ -87,7 +114,7 @@ dependencies {
     implementation(libs.androidx.material3)
     
     // Notification support
-    implementation("androidx.core:core:1.10.1")
+    
     
     // ONNX Runtime for ML inference (Android AAR)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
@@ -104,6 +131,13 @@ dependencies {
     implementation("com.google.dagger:hilt-android:2.48")
     kapt("com.google.dagger:hilt-compiler:2.48")
     implementation("androidx.hilt:hilt-navigation-compose:1.1.0")
+    
+    // Coroutines
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    
+    // Whisper.cpp Android 라이브러리 (미리 컴파일된 버전)
+    // TODO: 공식 whisper-android 라이브러리가 Maven에 배포되면 추가
+    // 현재는 JNI를 직접 구현하거나, GitHub에서 AAR 파일 다운로드 필요
     
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
@@ -124,7 +158,6 @@ dependencies {
 
     // --- Navigation / DataStore ---
     implementation("androidx.navigation:navigation-compose:2.7.6")
-    implementation("androidx.datastore:datastore-preferences:1.0.0")
     
     // App Startup
     implementation("androidx.startup:startup-runtime:1.1.1")

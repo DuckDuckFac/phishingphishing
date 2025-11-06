@@ -29,7 +29,10 @@ import java.io.File
 fun WelcomeScreen(
     onStartRecording: () -> Unit,
     onTestPhishing: () -> Unit,
+    onTestStt: () -> Unit = {},
+    onTestRealtime: () -> Unit = {},
     onLogin: () -> Unit,
+    onNavigateToHome: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -96,6 +99,33 @@ fun WelcomeScreen(
             )
         }
         
+        OutlinedButton(
+            onClick = onTestStt,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = "🎤 STT 테스트",
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+        
+        OutlinedButton(
+            onClick = onTestRealtime,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = "🔴 실시간 모니터링 테스트",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        
         Button(
             onClick = onLogin,
             modifier = Modifier
@@ -126,6 +156,7 @@ fun WelcomeScreen(
                     permissionLauncher.launch(permission)
                 }
             },
+            onClick = onNavigateToHome,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
@@ -313,6 +344,10 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                     Toast.makeText(context, errorMessage, Toast.LENGTH_LONG).show()
                 }
             }
+        }
+                text = "메인 화면 바로 가기",
+                style = MaterialTheme.typography.titleMedium
+            )
         }
     }
 }

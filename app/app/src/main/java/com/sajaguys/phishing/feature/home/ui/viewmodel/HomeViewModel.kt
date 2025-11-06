@@ -3,16 +3,13 @@ package com.sajaguys.phishing.feature.home.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sajaguys.phishing.auth.TokenManager
+import com.sajaguys.phishing.feature.home.state.HomeUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-
-data class HomeUiState(
-    val isLoading: Boolean = false
-)
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(

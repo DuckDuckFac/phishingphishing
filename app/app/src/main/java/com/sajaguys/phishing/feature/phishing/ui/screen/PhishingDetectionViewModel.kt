@@ -54,15 +54,19 @@ class PhishingDetectionViewModel @Inject constructor(
             try {
                 _uiState.value = currentState.copy(isAnalyzing = true, error = null)
                 
-                // 피싱 감지 수행 (텍스트를 직접 전달)
-                val riskScore = detectPhishingUseCase(currentState.testText)
+                // 2단계 피싱 감지 수행
+                val phishingResult = detectPhishingUseCase(currentState.testText)
+                
+                // 최종 확률 추출
+                val riskScore = phishingResult.final.probability
                 
                 // 결과 저장
                 saveTranscriptionUseCase(currentState.callId, currentState.testText, riskScore)
                 
                 _uiState.value = currentState.copy(
                     isAnalyzing = false,
-                    riskScore = riskScore
+                    riskScore = riskScore,
+                    phishingResult = phishingResult
                 )
                 
                 _uiEffect.emit(PhishingDetectionUiEffect.ShowSuccess("분석이 완료되었습니다."))
