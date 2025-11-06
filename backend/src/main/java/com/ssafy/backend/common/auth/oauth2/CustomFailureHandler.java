@@ -45,7 +45,7 @@ public class CustomFailureHandler extends SimpleUrlAuthenticationFailureHandler 
             redirectUrl = String.format("%s?error=%s", mobileRedirectUri, errorMessage);
         } else {
             log.info("웹 실패 요청");
-            redirectUrl = String.format("%s/auth/login?error=%s", backendBaseUrl, errorMessage);
+            redirectUrl = String.format("%s/api/v1/auth/login?error=%s", backendBaseUrl, errorMessage);
         }
 
         getRedirectStrategy().sendRedirect(request, response, redirectUrl);
