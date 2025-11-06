@@ -41,7 +41,8 @@ public class SecurityConfig {
             "/oauth2/authorization/**",
             "/swagger-ui/**",
             "/v3/api-docs/**",
-            "/api/v1/auth/**"
+            "/api/v1/auth/**",
+            "/api/v1/auth/mobile/**",
     };
 
     @Bean
