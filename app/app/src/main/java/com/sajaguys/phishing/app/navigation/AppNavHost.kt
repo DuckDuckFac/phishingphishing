@@ -12,8 +12,11 @@ import com.sajaguys.phishing.core.session.rememberSessionState
 import com.sajaguys.phishing.feature.auth.ui.screen.LoginRoute
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecordingDirectionIntroScreen
 import com.sajaguys.phishing.feature.common.ui.screen.WelcomeScreen
+import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionHistoryRoute
+import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionReportScreen
 import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
+import com.sajaguys.phishing.feature.settings.ui.screen.SettingsRoute
 import com.sajaguys.phishing.feature.stt.ui.screen.SttScreen
 
 /**
@@ -41,6 +44,9 @@ fun AppNavHost() {
                 },
                 onLogin = { 
                     navController.navigate("login") 
+                },
+                onNavigateToHome = {
+                    navController.navigate("home")
                 }
             )
         }
@@ -58,7 +64,13 @@ fun AppNavHost() {
         composable("recording-intro") {
             CallRecordingDirectionIntroScreen(
                 onNext = {
-                    // 다음 단계로 이동 (추후 구현)
+                    // 완료 시 HomeScreen으로 이동
+                    navController.navigate("home") {
+                        popUpTo("recording-intro") { inclusive = true }
+                    }
+                },
+                onPrevious = {
+                    navController.popBackStack()
                 }
             )
         }
@@ -72,7 +84,46 @@ fun AppNavHost() {
         }
         
         composable("home") {
-            HomeScreen()
+            HomeScreen(
+                onNavigateToDetectionHistory = {
+                    navController.navigate("detection-history")
+                },
+                onNavigateToSettings = {
+                    navController.navigate("settings")
+                }
+            )
+        }
+        
+        composable("settings") {
+            SettingsRoute(
+                onBackClick = {
+                    navController.popBackStack()
+                },
+                onAutoRecordingClick = {
+                    navController.navigate("recording-intro")
+                }
+            )
+        }
+        
+        composable("detection-history") {
+            DetectionHistoryRoute(
+                onBackClick = {
+                    navController.popBackStack()
+                },
+                onItemClick = { detectionId ->
+                    navController.navigate("detection-report/$detectionId")
+                }
+            )
+        }
+        
+        composable("detection-report/{detectionId}") { backStackEntry ->
+            val detectionId = backStackEntry.arguments?.getString("detectionId") ?: ""
+            DetectionReportScreen(
+                detectionId = detectionId,
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
         }
     }
 }
