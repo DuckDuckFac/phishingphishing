@@ -15,6 +15,7 @@ fun WelcomeScreen(
     onTestStt: () -> Unit = {},
     onTestRealtime: () -> Unit = {},
     onLogin: () -> Unit,
+    onNavigateToHome: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -94,9 +95,22 @@ fun WelcomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
+                .padding(bottom = 16.dp)
         ) {
             Text(
                 text = "카카오 로그인",
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+        
+        OutlinedButton(
+            onClick = onNavigateToHome,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+        ) {
+            Text(
+                text = "메인 화면 바로 가기",
                 style = MaterialTheme.typography.titleMedium
             )
         }
