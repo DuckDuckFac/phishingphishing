@@ -20,7 +20,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.Collections;
@@ -34,69 +33,80 @@ public class AuthServiceImpl implements AuthService {
 
     private final JwtUtil jwtUtil;
     private final RedisTemplate<String, String> redisTemplate;
-    private final UserRepository userRepository;
+    private final UserRepository userRepository; // UserRepository 의존성 주입
     private final RestTemplate restTemplate;
 
-    @Override
-    public LoginResponse socialLogin(SocialLoginRequest request) {
-        log.info("소셜 로그인 시작. Provider: {}", request.getProvider());
-        
-        // 1. Provider 검증
-        if (!"kakao".equalsIgnoreCase(request.getProvider())) {
-            throw new IllegalArgumentException("지원하지 않는 소셜 로그인 제공자입니다: " + request.getProvider());
-        }
+    private final String kakaoApiUrl ="https://kapi.kakao.com";
 
-        // 2. 카카오 API로 사용자 정보 조회 (토큰 검증 포함)
-        Map<String, Object> kakaoUserInfo;
+
+    @Override
+    public LoginResponse validateKakaoTokenAndLogin(String kakaoAccessToken, String provider) {
+        try {
+            // 1. 카카오 API로 사용자 정보 조회
+            Map<String, Object> kakaoUserInfo = getKakaoUserInfo(kakaoAccessToken);
+
+            if (kakaoUserInfo == null) {
+                throw new IllegalArgumentException("카카오 토큰 검증 실패");
+            }
+
+            String kakaoUserId = kakaoUserInfo.get("id").toString();
+            Map<String, Object> kakaoAccount = (Map<String, Object>) kakaoUserInfo.get("kakao_account");
+            String email = kakaoAccount != null ?
+                    (String) kakaoAccount.get("email") :
+                    "kakao_" + kakaoUserId + "@example.com";
+
+            Map<String, Object> profile = (Map<String, Object>) kakaoAccount.get("profile");
+            String nickname = profile != null ?
+                    (String) profile.get("nickname") :
+                    "User_" + kakaoUserId;
+
+            log.info("카카오 사용자 정보 조회 완료: email={}", email);
+
+            // 2. DB에서 사용자 조회 또는 생성
+            User user = userRepository.findByEmailAndProvider(email, provider)
+                    .orElseGet(() -> {
+                        User newUser = User.builder()
+                                .name(nickname)
+                                .email(email)
+                                .provider(provider)
+                                .build();
+                        userRepository.save(newUser);
+                        log.info("새로운 사용자 생성: email={}", email);
+                        return newUser;
+                    });
+
+            // 3. JWT 토큰 생성
+            return generateJwtTokens(user);
+
+        } catch (Exception e) {
+            log.error("모바일 OAuth 검증 실패", e);
+            throw new IllegalArgumentException("토큰 검증 중 오류 발생: " + e.getMessage());
+        }
+    }
+
+    private Map<String, Object> getKakaoUserInfo(String kakaoAccessToken) {
         try {
             HttpHeaders headers = new HttpHeaders();
-            headers.set("Authorization", "Bearer " + request.getAccessToken());
-            HttpEntity<String> entity = new HttpEntity<>(headers);
+            headers.setBearerAuth(kakaoAccessToken);  // ⬅️ 안전한 방법
+
+            HttpEntity<?> entity = new HttpEntity<>(headers);
 
             ResponseEntity<Map> response = restTemplate.exchange(
-                    "https://kapi.kakao.com/v2/user/me",
+                    kakaoApiUrl + "/v2/user/me",
                     HttpMethod.GET,
                     entity,
                     Map.class
             );
 
-            kakaoUserInfo = response.getBody();
-            if (kakaoUserInfo == null) {
-                throw new IllegalStateException("카카오 사용자 정보를 받아올 수 없습니다.");
-            }
-            
-            log.info("카카오 사용자 정보 조회 성공. User ID: {}", kakaoUserInfo.get("id"));
-        } catch (HttpClientErrorException.Unauthorized e) {
-            log.error("카카오 토큰 인증 실패: {}", e.getMessage());
-            throw new IllegalArgumentException("인증 실패: 유효하지 않은 카카오 토큰입니다.", e);
+            log.info("카카오 사용자 정보 조회 성공");
+            return response.getBody();
         } catch (Exception e) {
-            log.error("카카오 API 호출 실패: {}", e.getMessage(), e);
-            throw new IllegalStateException("카카오 사용자 정보를 가져오는 중 오류가 발생했습니다.", e);
+            log.error("카카오 사용자 정보 조회 실패", e);
+            return null;
         }
+    }
 
-        // 3. 카카오 사용자 정보 파싱
-        OAuth2UserInfo oAuth2UserInfo = OAuth2UserInfoFactory.getOAuth2UserInfo("kakao", kakaoUserInfo);
-        String email = oAuth2UserInfo.getEmail();
-        String name = oAuth2UserInfo.getName();
-
-        if (email == null || email.isEmpty()) {
-            throw new IllegalArgumentException("카카오 계정에서 이메일 정보를 가져올 수 없습니다. 이메일 동의가 필요합니다.");
-        }
-
-        // 4. DB에서 사용자 조회 또는 생성
-        User user = userRepository.findByEmailAndProvider(email, "kakao")
-                .orElseGet(() -> {
-                    User newUser = User.builder()
-                            .name(name != null ? name : "카카오사용자")
-                            .email(email)
-                            .provider("kakao")
-                            .build();
-                    return userRepository.save(newUser);
-                });
-
-        log.info("사용자 확인/생성 완료. User ID: {}, Email: {}", user.getId(), user.getEmail());
-
-        // 5. CustomUserDetails 생성
+    private LoginResponse generateJwtTokens(User user) {
         CustomUserDetails userDetails = new CustomUserDetails(
                 user.getId(),
                 user.getUuid(),
@@ -106,16 +116,14 @@ public class AuthServiceImpl implements AuthService {
         );
 
         Authentication authentication = new UsernamePasswordAuthenticationToken(
-                userDetails, 
-                "", 
+                userDetails,
+                "",
                 userDetails.getAuthorities()
         );
 
-        // 6. JWT 토큰 생성
         String accessToken = jwtUtil.createAccessToken(authentication);
         String refreshToken = jwtUtil.createRefreshToken(authentication);
 
-        // 7. Redis에 Refresh Token 저장
         redisTemplate.opsForValue().set(
                 "RT:" + user.getEmail(),
                 refreshToken,
@@ -123,10 +131,11 @@ public class AuthServiceImpl implements AuthService {
                 TimeUnit.MILLISECONDS
         );
 
-        log.info("소셜 로그인 완료. User: {}, AccessToken 발급 완료", user.getEmail());
+        log.info("JWT 토큰 발급 완료. User: {}", user.getEmail());
 
         return new LoginResponse(accessToken, refreshToken);
     }
+
 
     @Override
     public void logout(String accessToken) {
