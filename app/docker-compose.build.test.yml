@@ -1,0 +1,56 @@
+services:
+  android-build-test:
+    image: eclipse-temurin:17-jdk-jammy
+    environment:
+      - ANDROID_COMPILE_SDK=35
+      - ANDROID_BUILD_TOOLS=35.0.0
+      - ANDROID_SDK_TOOLS=13114758
+      - ANDROID_HOME=/android-sdk-root
+    volumes:
+      # 현재 디렉토리(app)를 컨테이너의 /workspace로 마운트합니다.
+      - .:/workspace
+      # Docker가 관리하는 'named volume'을 사용하여 SDK를 캐싱합니다.
+      # 이렇게 하면 호스트의 프로젝트 폴더가 깔끔하게 유지됩니다.
+      - android-sdk-cache:/android-sdk-root
+      # gradle 캐시는 현재 디렉토리(app) 내의 .gradle을 사용합니다.
+      - ./.gradle:/workspace/.gradle
+      # whisper.cpp 모델 경로를 마운트합니다.
+      - ./app/src/main/assets/stt/whisper.cpp:/workspace/app/src/main/assets/stt/whisper.cpp
+    working_dir: /workspace
+    command: >
+      bash -c "
+        set -e &&
+        apt-get --quiet update --yes &&
+        apt-get --quiet install --yes wget unzip git &&
+        if [ ! -d \"$$ANDROID_HOME/cmdline-tools/tools\" ]; then
+          echo 'Android SDK not found, installing...';
+          install -d $$ANDROID_HOME;
+          wget --no-verbose --output-document=$$ANDROID_HOME/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-$${ANDROID_SDK_TOOLS}_latest.zip;
+          unzip -q -d \"$$ANDROID_HOME/cmdline-tools\" \"$$ANDROID_HOME/cmdline-tools.zip\";
+          mv -T \"$$ANDROID_HOME/cmdline-tools/cmdline-tools\" \"$$ANDROID_HOME/cmdline-tools/tools\";
+          echo 'Android SDK installed.';
+        else
+          echo 'Android SDK found in cache.';
+        fi &&
+        if [ ! -d \"app/src/main/assets/stt/whisper.cpp\" ] || [ -z \"$$(ls -A app/src/main/assets/stt/whisper.cpp 2>/dev/null)\" ]; then
+          echo 'whisper.cpp not found, cloning...';
+          mkdir -p app/src/main/assets/stt;
+          git clone --branch v1.8.2 --recursive --depth 1 https://github.com/ggerganov/whisper.cpp.git app/src/main/assets/stt/whisper.cpp;
+        else
+          echo 'whisper.cpp found in cache.';
+        fi &&
+        export PATH=$$PATH:$$ANDROID_HOME/cmdline-tools/latest/bin:$$ANDROID_HOME/cmdline-tools/tools/bin &&
+        sdkmanager --version &&
+        yes | sdkmanager --licenses > /dev/null || true &&
+        sdkmanager \"platforms;android-$${ANDROID_COMPILE_SDK}\" &&
+        sdkmanager \"platform-tools\" &&
+        sdkmanager \"build-tools;$${ANDROID_BUILD_TOOLS}\" &&
+        echo '--- Running android build test ---' &&
+        chmod +x ./gradlew &&
+        ./gradlew assembleDebug &&
+        echo '--- Android build test successful ---'
+      "
+
+# Docker가 관리하는 볼륨을 정의합니다.
+volumes:
+  android-sdk-cache:
