@@ -18,6 +18,7 @@ import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
 import com.sajaguys.phishing.feature.settings.ui.screen.SettingsRoute
 import com.sajaguys.phishing.feature.stt.ui.screen.SttScreen
+import com.sajaguys.phishing.feature.test.TestRealtimeRoute
 
 /**
  * 앱의 네비게이션을 관리하는 NavHost
@@ -41,6 +42,9 @@ fun AppNavHost() {
                 },
                 onTestStt = {
                     navController.navigate("stt-test")
+                },
+                onTestRealtime = {
+                    navController.navigate("realtime-test")
                 },
                 onLogin = { 
                     navController.navigate("login") 
@@ -81,6 +85,10 @@ fun AppNavHost() {
         
         composable("stt-test") {
             SttScreen()
+        }
+        
+        composable("realtime-test") {
+            TestRealtimeRoute()
         }
         
         composable("home") {

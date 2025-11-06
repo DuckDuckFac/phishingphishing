@@ -13,6 +13,7 @@ fun WelcomeScreen(
     onStartRecording: () -> Unit,
     onTestPhishing: () -> Unit,
     onTestStt: () -> Unit = {},
+    onTestRealtime: () -> Unit = {},
     onLogin: () -> Unit,
     onNavigateToHome: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -72,6 +73,20 @@ fun WelcomeScreen(
             Text(
                 text = "🎤 STT 테스트",
                 style = MaterialTheme.typography.titleMedium
+            )
+        }
+        
+        OutlinedButton(
+            onClick = onTestRealtime,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = "🔴 실시간 모니터링 테스트",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
             )
         }
         

@@ -89,6 +89,11 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        
+        <!-- 통화 모니터링 서비스: 실시간 STT + 피싱 감지 -->
+        <service
+            android:name=".feature.call.CallMonitoringService"
+            android:exported="false" />
     </application>
 
 </manifest>

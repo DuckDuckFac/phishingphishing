@@ -1,0 +1,5 @@
+{
+  "model_name": "kanana-nano-2.1b",
+  "framework": "ONNX",
+  "quantization": "8-bit dynamic (arm64)"
+}
