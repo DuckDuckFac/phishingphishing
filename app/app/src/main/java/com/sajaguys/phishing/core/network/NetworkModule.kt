@@ -13,12 +13,9 @@ import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-<<<<<<< HEAD
 import java.io.IOException
 import java.net.SocketTimeoutException
-=======
 import java.util.concurrent.TimeUnit
->>>>>>> 10d5ebc40ef472ac675c4e5f44b2664ac429a995
 import javax.inject.Singleton
 
 /**
@@ -124,15 +121,12 @@ object NetworkModule {
         return OkHttpClient.Builder()
             .addInterceptor(retryInterceptor) // 재시도 인터셉터를 먼저 추가
             .addInterceptor(loggingInterceptor)
-<<<<<<< HEAD
             .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS) // 연결 타임아웃: 15초 (재시도 포함)
             .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS) // 읽기 타임아웃: 20초
             .writeTimeout(20, java.util.concurrent.TimeUnit.SECONDS) // 쓰기 타임아웃: 20초
-=======
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
->>>>>>> 10d5ebc40ef472ac675c4e5f44b2664ac429a995
             .build()
     }
     
