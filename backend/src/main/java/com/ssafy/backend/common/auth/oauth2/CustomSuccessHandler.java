@@ -76,7 +76,7 @@ public class CustomSuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
                     mobileRedirectUri, accessToken, refreshToken);
         } else {
             log.info("웹 요청으로 인식됨");
-            return String.format("%s/auth/callback?accessToken=%s&refreshToken=%s",
+            return String.format("%s/api/v1/auth/callback?accessToken=%s&refreshToken=%s",
                     backendBaseUrl, accessToken, refreshToken);
         }
     }
