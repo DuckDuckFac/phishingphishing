@@ -1,6 +1,7 @@
 package com.sajaguys.phishing.feature.auth.ui.viewmodel
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kakao.sdk.auth.model.OAuthToken
@@ -13,6 +14,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import javax.inject.Inject
 
 data class LoginUiState(
@@ -54,6 +59,8 @@ class LoginViewModel @Inject constructor(
                             tokenManager.saveAccessToken(loginResponse.accessToken)
                             tokenManager.saveRefreshToken(loginResponse.refreshToken)
                             
+                            Log.i("LoginViewModel", "로그인 성공. AccessToken 저장 완료")
+                            
                             _uiState.value = _uiState.value.copy(
                                 isLoading = false,
                                 error = null
@@ -61,15 +68,69 @@ class LoginViewModel @Inject constructor(
                             
                             onSuccess()
                         } else {
+                            // HTTP 에러 응답 처리
+                            val errorMessage = when (response.code()) {
+                                401 -> "인증 실패: 카카오 토큰이 유효하지 않습니다."
+                                403 -> "접근 거부: 권한이 없습니다."
+                                404 -> "요청한 리소스를 찾을 수 없습니다."
+                                500 -> "서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
+                                503 -> "서비스를 사용할 수 없습니다. 잠시 후 다시 시도해주세요."
+                                else -> "로그인 실패 (코드: ${response.code()})"
+                            }
+                            
+                            Log.e("LoginViewModel", "로그인 실패: HTTP ${response.code()}")
+                            if (response.errorBody() != null) {
+                                try {
+                                    val errorBody = response.errorBody()?.string()
+                                    Log.e("LoginViewModel", "에러 응답 본문: $errorBody")
+                                } catch (e: Exception) {
+                                    // 에러 본문 파싱 실패는 무시
+                                }
+                            }
+                            
                             _uiState.value = _uiState.value.copy(
                                 isLoading = false,
-                                error = "로그인 실패"
+                                error = errorMessage
                             )
                         }
-                    } catch (e: Exception) {
+                    } catch (e: HttpException) {
+                        // Retrofit의 HTTP 예외
+                        val errorMessage = when (e.code()) {
+                            401 -> "인증 실패: 카카오 토큰이 유효하지 않습니다."
+                            403 -> "접근 거부: 권한이 없습니다."
+                            404 -> "요청한 리소스를 찾을 수 없습니다."
+                            500, 502, 503 -> "서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
+                            else -> "서버 오류 (코드: ${e.code()})"
+                        }
+                        
+                        Log.e("LoginViewModel", "HTTP 예외 발생: ${e.code()}", e)
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
-                            error = "네트워크 오류: ${e.message}"
+                            error = errorMessage
+                        )
+                    } catch (e: SocketTimeoutException) {
+                        Log.e("LoginViewModel", "타임아웃 예외", e)
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            error = "서버 연결 시간이 초과되었습니다.\n\n확인 사항:\n• 서버가 실행 중인지 확인해주세요\n• 네트워크 연결 상태를 확인해주세요\n• 잠시 후 다시 시도해주세요"
+                        )
+                    } catch (e: UnknownHostException) {
+                        Log.e("LoginViewModel", "호스트 확인 실패", e)
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            error = "서버에 연결할 수 없습니다. 인터넷 연결을 확인해주세요."
+                        )
+                    } catch (e: IOException) {
+                        Log.e("LoginViewModel", "네트워크 IO 예외", e)
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            error = "네트워크 오류가 발생했습니다. 인터넷 연결을 확인해주세요."
+                        )
+                    } catch (e: Exception) {
+                        Log.e("LoginViewModel", "예상치 못한 예외", e)
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            error = "로그인 중 오류가 발생했습니다: ${e.message ?: "알 수 없는 오류"}"
                         )
                     }
                 }
