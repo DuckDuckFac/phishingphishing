@@ -14,11 +14,11 @@ interface AuthApiService {
 
     /**
      * 소셜 로그인 API
-     * 백엔드의 AuthController.socialLogin()과 매칭
-     * @param request 소셜 로그인 요청 (provider, accessToken)
+     * Android 앱에서 카카오 SDK 로그인 후 발급받은 토큰을 수신하여 JWT 토큰을 발급
+     * @param request 소셜 로그인 요청 (kakaoAccessToken, provider)
      * @return 백엔드 JWT 토큰
      */
-    @POST("/login/oauth2/authorization/kakao")
+    @POST("/api/v1/auth/mobile/callback")
     suspend fun socialLogin(
         @Body request: SocialLoginRequest
     ): Response<LoginResponse>

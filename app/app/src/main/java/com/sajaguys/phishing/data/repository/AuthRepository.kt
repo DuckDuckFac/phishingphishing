@@ -18,7 +18,7 @@ class AuthRepository(private val apiService: AuthApiService) {
      * @return 백엔드 JWT 토큰
      */
     suspend fun socialLogin(provider: String, accessToken: String): Response<LoginResponse> {
-        val request = SocialLoginRequest(provider, accessToken)
+        val request = SocialLoginRequest(accessToken, provider)
         return apiService.socialLogin(request)
     }
 
