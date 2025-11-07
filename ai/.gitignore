@@ -393,6 +393,10 @@ $RECYCLE.BIN/
 *.json
 *.csv
 
+# Exception: Include scenario and example JSON files
+!simulation/scenarios/*.json
+!simulation/examples/*_bad_examples.json
+
 # End of https://www.toptal.com/developers/gitignore/api/node,java,intellij,visualstudiocode,macos,windows,linux,git,dotenv
 
 # Custom ignores
