@@ -53,10 +53,19 @@ android {
                 )
             }
         }
-        
-        ndk {
-            // arm64-v8a만 빌드 (성능 최적화)
-            abiFilters += listOf("arm64-v8a")
+    }
+    
+    // ✅ Flavor 분리: 에뮬레이터(x86_64) / 실기기(arm64-v8a)
+    flavorDimensions += "target"
+    
+    productFlavors {
+        create("emu") {
+            dimension = "target"
+            ndk { abiFilters += listOf("x86_64") }       // 에뮬레이터용
+        }
+        create("device") {
+            dimension = "target"
+            ndk { abiFilters += listOf("arm64-v8a") }    // 실기기용
         }
     }
 
@@ -93,6 +102,9 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        jniLibs {
+            useLegacyPackaging = false
+        }
     }
 }
 
