@@ -1,20 +1,29 @@
 package com.ssafy.backend.common.auth.service;
 
+import com.ssafy.backend.common.auth.dto.request.SocialLoginRequest;
 import com.ssafy.backend.common.auth.dto.response.LoginResponse;
 import com.ssafy.backend.common.auth.entity.User;
+import com.ssafy.backend.common.auth.oauth2.OAuth2UserInfo;
+import com.ssafy.backend.common.auth.oauth2.OAuth2UserInfoFactory;
 import com.ssafy.backend.common.auth.repository.UserRepository;
 import com.ssafy.backend.common.auth.utils.JwtUtil;
 import com.ssafy.backend.common.auth.CustomUserDetails;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
 
 import java.util.Collections;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -25,6 +34,108 @@ public class AuthServiceImpl implements AuthService {
     private final JwtUtil jwtUtil;
     private final RedisTemplate<String, String> redisTemplate;
     private final UserRepository userRepository; // UserRepository 의존성 주입
+    private final RestTemplate restTemplate;
+
+    private final String kakaoApiUrl ="https://kapi.kakao.com";
+
+
+    @Override
+    public LoginResponse validateKakaoTokenAndLogin(String kakaoAccessToken, String provider) {
+        try {
+            // 1. 카카오 API로 사용자 정보 조회
+            Map<String, Object> kakaoUserInfo = getKakaoUserInfo(kakaoAccessToken);
+
+            if (kakaoUserInfo == null) {
+                throw new IllegalArgumentException("카카오 토큰 검증 실패");
+            }
+
+            String kakaoUserId = kakaoUserInfo.get("id").toString();
+            Map<String, Object> kakaoAccount = (Map<String, Object>) kakaoUserInfo.get("kakao_account");
+            String email = kakaoAccount != null ?
+                    (String) kakaoAccount.get("email") :
+                    "kakao_" + kakaoUserId + "@example.com";
+
+            Map<String, Object> profile = (Map<String, Object>) kakaoAccount.get("profile");
+            String nickname = profile != null ?
+                    (String) profile.get("nickname") :
+                    "User_" + kakaoUserId;
+
+            log.info("카카오 사용자 정보 조회 완료: email={}", email);
+
+            // 2. DB에서 사용자 조회 또는 생성
+            User user = userRepository.findByEmailAndProvider(email, provider)
+                    .orElseGet(() -> {
+                        User newUser = User.builder()
+                                .name(nickname)
+                                .email(email)
+                                .provider(provider)
+                                .build();
+                        userRepository.save(newUser);
+                        log.info("새로운 사용자 생성: email={}", email);
+                        return newUser;
+                    });
+
+            // 3. JWT 토큰 생성
+            return generateJwtTokens(user);
+
+        } catch (Exception e) {
+            log.error("모바일 OAuth 검증 실패", e);
+            throw new IllegalArgumentException("토큰 검증 중 오류 발생: " + e.getMessage());
+        }
+    }
+
+    private Map<String, Object> getKakaoUserInfo(String kakaoAccessToken) {
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(kakaoAccessToken);  // ⬅️ 안전한 방법
+
+            HttpEntity<?> entity = new HttpEntity<>(headers);
+
+            ResponseEntity<Map> response = restTemplate.exchange(
+                    kakaoApiUrl + "/v2/user/me",
+                    HttpMethod.GET,
+                    entity,
+                    Map.class
+            );
+
+            log.info("카카오 사용자 정보 조회 성공");
+            return response.getBody();
+        } catch (Exception e) {
+            log.error("카카오 사용자 정보 조회 실패", e);
+            return null;
+        }
+    }
+
+    private LoginResponse generateJwtTokens(User user) {
+        CustomUserDetails userDetails = new CustomUserDetails(
+                user.getId(),
+                user.getUuid(),
+                user.getName(),
+                user.getEmail(),
+                Collections.singletonList(new SimpleGrantedAuthority("ROLE_USER"))
+        );
+
+        Authentication authentication = new UsernamePasswordAuthenticationToken(
+                userDetails,
+                "",
+                userDetails.getAuthorities()
+        );
+
+        String accessToken = jwtUtil.createAccessToken(authentication);
+        String refreshToken = jwtUtil.createRefreshToken(authentication);
+
+        redisTemplate.opsForValue().set(
+                "RT:" + user.getEmail(),
+                refreshToken,
+                jwtUtil.getRefreshTokenExpirationMs(),
+                TimeUnit.MILLISECONDS
+        );
+
+        log.info("JWT 토큰 발급 완료. User: {}", user.getEmail());
+
+        return new LoginResponse(accessToken, refreshToken);
+    }
+
 
     @Override
     public void logout(String accessToken) {

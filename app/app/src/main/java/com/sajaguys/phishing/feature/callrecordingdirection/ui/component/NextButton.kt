@@ -27,7 +27,6 @@ fun NextButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier
-            .fillMaxWidth()
             .height(56.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = BlueNormal,
@@ -59,18 +58,23 @@ fun PreviousButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    OutlinedButton(
+    Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier
-            .fillMaxWidth()
             .height(56.dp)
             .border(1.5.dp, BlueNormal, RoundedCornerShape(12.dp)),
-        colors = ButtonDefaults.outlinedButtonColors(
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.White,
             contentColor = BlueNormal,
+            disabledContainerColor = Color.White,
             disabledContentColor = Color.Gray
         ),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(12.dp),
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 0.dp,
+            pressedElevation = 0.dp
+        )
     ) {
         Text(
             text = "이전",

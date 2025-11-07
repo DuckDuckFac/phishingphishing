@@ -24,12 +24,12 @@ class TfidfPreprocessor(private val context: Context) {
         
         try {
             // 1. 단어 사전 로드
-            val vocabJson = context.assets.open("models/tfidf_vocab.json").bufferedReader().use { it.readText() }
+            val vocabJson = context.assets.open("models/naivebayes/tfidf_vocab.json").bufferedReader().use { it.readText() }
             val vocabObj = JSONObject(vocabJson)
             vocabulary = vocabObj.keys().asSequence().associateWith { vocabObj.getInt(it) }
             
             // 2. IDF 값들 로드
-            val idfJson = context.assets.open("models/tfidf_idf.json").bufferedReader().use { it.readText() }
+            val idfJson = context.assets.open("models/naivebayes/tfidf_idf.json").bufferedReader().use { it.readText() }
             val idfArray = JSONArray(idfJson)
             idfValues = FloatArray(idfArray.length()) { i -> idfArray.getDouble(i).toFloat() }
             

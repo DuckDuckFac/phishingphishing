@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- 앱이 카카오톡 설치여부 확인하려면 queries 필요 -->
     <queries>
@@ -89,6 +91,11 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        
+        <!-- 통화 모니터링 서비스: 실시간 STT + 피싱 감지 -->
+        <service
+            android:name=".feature.call.CallMonitoringService"
+            android:exported="false" />
     </application>
 
 </manifest>

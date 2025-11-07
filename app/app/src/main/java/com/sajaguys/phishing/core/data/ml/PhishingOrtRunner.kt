@@ -31,7 +31,7 @@ class PhishingOrtRunner @Inject constructor() {
             val sessionOptions = OrtSession.SessionOptions()
             
             // 모델 파일을 assets에서 직접 로드
-            val modelBytes = context.assets.open("models/nb_numeric_model.onnx").readBytes()
+            val modelBytes = context.assets.open("models/naivebayes/nb_numeric_model.onnx").readBytes()
             session = environment!!.createSession(modelBytes, sessionOptions)
             
             isInitialized = true
