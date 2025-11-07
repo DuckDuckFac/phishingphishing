@@ -60,7 +60,7 @@ def messages_to_string(messages: List[Dict[str, str]]) -> str:
 def chat_completion(client: Any, messages: List[Dict[str, str]]) -> Optional[str]:  # type: ignore
     """Chat Completions API 또는 Responses API를 호출해 응답 텍스트를 반환.
 
-    gpt-5/gpt-5-mini/gpt-5-nano 모델은 responses API를 사용합니다.
+    gpt-5/gpt-5-mini/gpt-5-nano 모델은 temparature와 max_tokens 파라미터를 사용하지 않습니다.
     실패 시 None을 반환합니다.
     """
     # gpt-5 계열 모델인지 확인
