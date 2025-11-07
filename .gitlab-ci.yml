@@ -103,8 +103,6 @@ build-backend:
     entrypoint: [""]
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
-  before_script:
-    - apk add --no-cache coreutils
   script:
     - echo "Configuring Docker credentials for GitLab Registry..."
     - mkdir -p ~/.docker
