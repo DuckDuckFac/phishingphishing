@@ -1,0 +1,126 @@
+package com.sajaguys.phishing.feature.callrecording.domain
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.ReturnCode
+import com.sajaguys.phishing.feature.callrecording.data.CallRecordingFolder
+import com.sajaguys.phishing.feature.callrecording.data.CallRecordingPreferences
+import com.sajaguys.phishing.feature.callrecording.monitor.CallRecordingDirectoryWatcher
+import com.sajaguys.phishing.platform.call.RecordingSnapshotter
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.withContext
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class CallRecordingManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val preferences: CallRecordingPreferences
+) {
+
+    val folderFlow: Flow<CallRecordingFolder?> = preferences.folderFlow
+
+    suspend fun setRecordingFolder(uri: Uri) {
+        preferences.updateRecordingFolder(uri)
+    }
+
+    suspend fun clearRecordingFolder() {
+        preferences.clearRecordingFolder()
+    }
+
+    suspend fun getRecordingFolder(): CallRecordingFolder? = preferences.getRecordingFolder()
+
+    suspend fun getRecordingDirectory(): File? = preferences.getRecordingFolder()?.toDirectory()
+
+    suspend fun watchNewRecordings(callStartTime: Long): Flow<File> {
+        val directory = getRecordingDirectory()
+        if (directory == null) {
+            Log.w(TAG, "녹음 디렉터리가 설정되지 않았습니다")
+            return emptyFlow()
+        }
+        return CallRecordingDirectoryWatcher(directory).watch(callStartTime)
+    }
+
+    suspend fun copyRecordingToPrivateStorage(source: File): File? = withContext(Dispatchers.IO) {
+        if (!source.exists()) {
+            Log.w(TAG, "원본 파일이 존재하지 않습니다: ${source.absolutePath}")
+            return@withContext null
+        }
+
+        val destDir = File(context.getExternalFilesDir(null), "call_recordings")
+        if (!destDir.exists() && !destDir.mkdirs()) {
+            Log.e(TAG, "대상 디렉터리 생성 실패: ${destDir.absolutePath}")
+            return@withContext null
+        }
+
+        val extension = source.extension.ifBlank { "m4a" }
+        val destFile = File(destDir, "${source.nameWithoutExtension}_${System.currentTimeMillis()}.$extension")
+
+        source.inputStream().use { input ->
+            destFile.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
+
+        destFile
+    }
+
+    suspend fun createLiveSnapshot(source: File): File? = withContext(Dispatchers.IO) {
+        if (!source.exists()) {
+            Log.w(TAG, "스냅샷 대상 파일이 존재하지 않습니다: ${source.absolutePath}")
+            return@withContext null
+        }
+
+        return@withContext try {
+            val workDir = File(context.cacheDir, "call_snapshot_work")
+            val liveDir = File(context.getExternalFilesDir(null), "call_recordings/live")
+            val result = RecordingSnapshotter.snapshotAndFinalize(source, workDir, liveDir)
+            Log.d(TAG, "실시간 스냅샷 생성: ${result.absolutePath}")
+            result
+        } catch (e: Exception) {
+            Log.e(TAG, "실시간 스냅샷 실패", e)
+            null
+        }
+    }
+
+    suspend fun rewriteMetadataIfNeeded(file: File): File = withContext(Dispatchers.IO) {
+        if (!file.exists()) {
+            return@withContext file
+        }
+
+        val outputFile = File(file.parentFile, "${file.nameWithoutExtension}_normalized.${file.extension.ifBlank { "m4a" }}")
+        val command = "-y -i \"${file.absolutePath}\" -c copy \"${outputFile.absolutePath}\""
+
+        val session = FFmpegKit.execute(command)
+        val returnCode = session.returnCode
+        if (ReturnCode.isSuccess(returnCode)) {
+            Log.d(TAG, "FFmpeg 재래핑 성공: ${outputFile.absolutePath}")
+            if (outputFile.exists()) {
+                file.delete()
+                outputFile
+            } else {
+                file
+            }
+        } else {
+            Log.w(TAG, "FFmpeg 재래핑 실패: ${returnCode}\n${session.failStackTrace}")
+            file
+        }
+    }
+
+    suspend fun finalizeRecording(source: File?): File? {
+        if (source == null) return null
+
+        val copied = copyRecordingToPrivateStorage(source) ?: return null
+        return rewriteMetadataIfNeeded(copied)
+    }
+
+    companion object {
+        private const val TAG = "CallRecordingManager"
+    }
+}

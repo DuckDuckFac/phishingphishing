@@ -27,7 +27,7 @@ object RecordingFinalizer {
             AudioFmt.UNKNOWN -> File(outDir, source.nameWithoutExtension + ".m4a")
         }
 
-        val cmd = when (fmt) {
+        val copyCmd = when (fmt) {
             AudioFmt.AAC_ADTS -> listOf("-y", "-i", source.absolutePath, "-c", "copy", "-movflags", "+faststart", out.absolutePath)
             AudioFmt.AMR_NB, AudioFmt.AMR_WB -> listOf("-y", "-i", source.absolutePath, "-c", "copy", out.absolutePath)
             AudioFmt.WAV -> listOf("-y", "-i", source.absolutePath, "-c", "copy", out.absolutePath)
@@ -35,39 +35,20 @@ object RecordingFinalizer {
             AudioFmt.UNKNOWN -> listOf("-y", "-i", source.absolutePath, "-c", "copy", out.absolutePath)
         }
 
-        // FFmpeg 실행 시도
-        val rc = try {
-            val resultCode = executeFFmpegCommand(cmd)
-            Log.i("RecordingFinalizer", "FFmpeg 반환 코드: $resultCode")
-            
-            // FFmpeg 성공 확인 (0이면 성공)
-            if (resultCode == 0) {
-                // 출력 파일이 생성되었는지 확인
-                if (out.exists() && out.length() > 0) {
-                    resultCode
-                } else {
-                    Log.w("RecordingFinalizer", "FFmpeg는 성공했지만 출력 파일이 생성되지 않음")
-                    throw IllegalStateException("FFmpeg succeeded but output file not created")
-                }
-            } else {
-                // FFmpeg 실패 (음수는 에러 코드)
-                throw IllegalStateException("FFmpeg failed with return code: $resultCode")
-            }
-        } catch (e: Exception) {
-            Log.e("RecordingFinalizer", "FFmpeg 실행 실패, 파일 복사로 대체", e)
-            // FFmpeg 실패 시 파일 복사로 대체 (원본이 불완전한 경우 대비)
-            if (!out.exists()) {
-                source.copyTo(out, overwrite = true)
-            }
-            if (out.exists()) 0 else -1
+        val copySuccess = executeAndValidate(copyCmd, out)
+        if (copySuccess) {
+            Log.i("RecordingFinalizer", "파일 생성 완료: ${out.absolutePath}, 크기: ${out.length()} bytes")
+            return out
         }
-        
-        if (!out.exists()) {
-            throw IllegalStateException("Finalized file was not created. rc=$rc")
+
+        Log.w("RecordingFinalizer", "copy 재래핑이 실패하여 재인코딩을 시도합니다")
+        val transcoded = transcodeToPcmWave(source, outDir)
+        if (transcoded != null) {
+            Log.i("RecordingFinalizer", "PCM WAV로 대체 생성 완료: ${transcoded.absolutePath}, 크기: ${transcoded.length()} bytes")
+            return transcoded
         }
-        
-        Log.i("RecordingFinalizer", "파일 생성 완료: ${out.absolutePath}, 크기: ${out.length()} bytes")
-        return out
+
+        throw IllegalStateException("Finalized file was not created for ${source.absolutePath}")
     }
 
     fun finalizeToPlayable(sourcePath: String, outDir: File): File =
@@ -85,25 +66,16 @@ object RecordingFinalizer {
             add("-codec"); add("copy")
             add(tempOut.absolutePath)
         }
-        // FFmpeg 실행 시도
-        val rc = try {
-            executeFFmpegCommand(args)
-        } catch (e: Exception) {
-            Log.e("RecordingFinalizer", "FFmpeg 메타데이터 주입 실패, 파일 복사로 대체", e)
-            // FFmpeg 실패 시 파일 복사로 대체
-            target.copyTo(tempOut, overwrite = true)
-            if (tempOut.exists()) 0 else -1
+        val metadataSuccess = executeAndValidate(args, tempOut)
+        if (!metadataSuccess) {
+            throw IllegalStateException("Metadata injection failed")
         }
-        
-        if (!tempOut.exists()) {
-            throw IllegalStateException("Metadata injection failed. rc=$rc")
-        }
-        // 원자 교체
+
         if (!target.delete()) {
-            // 덮어쓰기 실패 대비: 다른 이름으로라도 보존
+            Log.w("RecordingFinalizer", "원본 파일 삭제 실패, 덮어쓰기 진행")
         }
         if (!tempOut.renameTo(target)) {
-            // 실패 시 temp 파일 반환
+            Log.w("RecordingFinalizer", "메타데이터 삽입 결과 rename 실패, 임시 파일 반환")
             return tempOut
         }
         return target
@@ -138,17 +110,55 @@ object RecordingFinalizer {
         }
         return AudioFmt.UNKNOWN
     }
-    
+
+    private fun executeAndValidate(args: List<String>, expectedOut: File): Boolean {
+        val rc = try {
+            val resultCode = executeFFmpegCommand(args)
+            if (resultCode == 0) {
+                if (expectedOut.exists() && expectedOut.length() > 0) {
+                    true
+                } else {
+                    Log.w("RecordingFinalizer", "FFmpeg 성공했지만 출력 파일이 비어있음: ${expectedOut.absolutePath}")
+                    false
+                }
+            } else {
+                Log.w("RecordingFinalizer", "FFmpeg 실패 코드: $resultCode")
+                false
+            }
+        } catch (e: Exception) {
+            Log.e("RecordingFinalizer", "FFmpeg 실행 실패", e)
+            false
+        }
+        return rc
+    }
+
+    private fun transcodeToPcmWave(source: File, outDir: File): File? {
+        val wav = File(outDir, source.nameWithoutExtension + "_recovered.wav")
+        val cmd = listOf(
+            "-y",
+            "-i",
+            source.absolutePath,
+            "-acodec",
+            "pcm_s16le",
+            "-ar",
+            "16000",
+            "-ac",
+            "1",
+            wav.absolutePath
+        )
+        return if (executeAndValidate(cmd, wav)) wav else null
+    }
+
     /**
      * FFmpeg 명령어 실행 - 여러 패키지를 시도
      */
     private fun executeFFmpegCommand(args: List<String>): Int {
         val command = args.joinToString(" ")
         Log.i("RecordingFinalizer", "FFmpeg 명령어 실행: $command")
-        
+
         // 여러 패키지를 순서대로 시도
         val results = mutableListOf<Exception>()
-        
+
         // 시도 1: com.arthenica.mobileffmpeg.FFmpeg (가장 일반적)
         try {
             val ffmpegClass = Class.forName("com.arthenica.mobileffmpeg.FFmpeg")
@@ -163,27 +173,27 @@ object RecordingFinalizer {
             results.add(e)
             Log.w("RecordingFinalizer", "mobileffmpeg 실행 실패", e)
         }
-        
+
         // 시도 2: com.arthenica.ffmpegkit.FFmpegKit (여러 메서드 시도)
         try {
             val ffmpegKitClass = Class.forName("com.arthenica.ffmpegkit.FFmpegKit")
-            
+
             // 메서드 1: execute(String[]) - 배열 형태
             try {
                 val argsArray = args.toTypedArray()
                 val executeMethod = ffmpegKitClass.getMethod("execute", Array<String>::class.java)
                 val session = executeMethod.invoke(null, argsArray as Any)
-                
+
                 if (session == null) {
                     Log.w("RecordingFinalizer", "FFmpegKit.execute() returned null session")
                     throw IllegalStateException("FFmpegKit session is null")
                 }
-                
+
                 // Session에서 returnCode 얻기
                 val sessionClass = session.javaClass
                 val getReturnCodeMethod = sessionClass.getMethod("getReturnCode")
                 var returnCode = getReturnCodeMethod.invoke(session)
-                
+
                 // returnCode가 null이거나 Integer가 아닐 수 있음
                 val rc = when (returnCode) {
                     is Int -> returnCode
@@ -220,26 +230,26 @@ object RecordingFinalizer {
                         -1
                     }
                 }
-                
+
                 Log.i("RecordingFinalizer", "FFmpeg 실행 완료 (ffmpegkit): rc=$rc")
                 return rc
             } catch (e: Exception) {
                 Log.d("RecordingFinalizer", "FFmpegKit.execute(String[]) 실패, 다른 메서드 시도", e)
             }
-            
+
             // 메서드 2: execute(String) - 문자열 형태
             try {
                 val executeMethod = ffmpegKitClass.getMethod("execute", String::class.java)
                 val session = executeMethod.invoke(null, command)
-                
+
                 if (session == null) {
                     throw IllegalStateException("FFmpegKit session is null")
                 }
-                
+
                 val sessionClass = session.javaClass
                 val getReturnCodeMethod = sessionClass.getMethod("getReturnCode")
                 var returnCode = getReturnCodeMethod.invoke(session)
-                
+
                 val rc = when (returnCode) {
                     is Int -> returnCode
                     is Long -> returnCode.toInt()
@@ -257,7 +267,7 @@ object RecordingFinalizer {
                     }
                     else -> -1
                 }
-                
+
                 Log.i("RecordingFinalizer", "FFmpeg 실행 완료 (ffmpegkit String): rc=$rc")
                 return rc
             } catch (e: Exception) {
@@ -271,7 +281,7 @@ object RecordingFinalizer {
             results.add(e)
             Log.w("RecordingFinalizer", "ffmpegkit 실행 실패", e)
         }
-        
+
         // 시도 3: com.moizhassan.ffmpeg (사용 중인 라이브러리)
         try {
             val moizhassanClass = Class.forName("com.moizhassan.ffmpeg.FFmpeg")
@@ -286,15 +296,15 @@ object RecordingFinalizer {
             results.add(e)
             Log.w("RecordingFinalizer", "moizhassan FFmpeg 실행 실패", e)
         }
-        
+
         // 모든 시도 실패
         val errorMsg = "FFmpeg 패키지를 찾을 수 없습니다. 시도한 패키지:\n" +
-                "1. com.arthenica.mobileffmpeg.FFmpeg\n" +
-                "2. com.arthenica.ffmpegkit.FFmpegKit\n" +
-                "3. com.moizhassan.ffmpeg.FFmpeg\n\n" +
-                "사용 중인 라이브러리: com.moizhassan.ffmpeg:ffmpeg-kit-16kb:6.0.0\n" +
-                "Android Studio에서 Sync 후 FFmpeg 클래스 자동완성으로 올바른 패키지를 확인해주세요."
-        
+            "1. com.arthenica.mobileffmpeg.FFmpeg\n" +
+            "2. com.arthenica.ffmpegkit.FFmpegKit\n" +
+            "3. com.moizhassan.ffmpeg.FFmpeg\n\n" +
+            "사용 중인 라이브러리: com.moizhassan.ffmpeg:ffmpeg-kit-16kb:6.0.0\n" +
+            "Android Studio에서 Sync 후 FFmpeg 클래스 자동완성으로 올바른 패키지를 확인해주세요."
+
         Log.e("RecordingFinalizer", errorMsg)
         throw IllegalStateException(errorMsg)
     }

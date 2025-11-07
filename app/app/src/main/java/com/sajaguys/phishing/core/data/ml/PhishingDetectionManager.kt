@@ -122,28 +122,34 @@ class PhishingDetectionManager @Inject constructor(
                 // 1단계: TF-IDF + Naive Bayes
                 val stage1Result = stage1Model.predict(validatedText, tfidfPreprocessor)
                 Log.i(TAG, "1단계 완료 - 확률: ${stage1Result.phishingProbability}%, 시간: ${stage1Result.processingTimeMs}ms")
-                
-                // 2단계: LLM 기반 분석 (지연 초기화)
-                ensureStage2Initialized()
-                
-                val ctx = contextRef ?: throw IllegalStateException("Context not initialized")
-                val stage2Result = stage2Model.predict(
-                    ctx,
-                    validatedText,
-                    stage1Result.attentionWords,
-                    stage1Result.phishingProbability
+
+                // 2단계: LLM 기반 분석 (임시 비활성화)
+                // TODO: Stage2 모델을 다시 사용하려면 아래 주석을 복원하세요.
+//                ensureStage2Initialized()
+//
+//                val ctx = contextRef ?: throw IllegalStateException("Context not initialized")
+//                val stage2Result = stage2Model.predict(
+//                    ctx,
+//                    validatedText,
+//                    stage1Result.attentionWords,
+//                    stage1Result.phishingProbability
+//                )
+//                Log.i(TAG, "2단계 완료 - 결과: ${stage2Result.result}, 신뢰도: ${stage2Result.confidence}%, 시간: ${stage2Result.processingTimeMs}ms")
+
+                val stage2Result = Stage2Result(
+                    result = "스킵",
+                    confidence = stage1Result.phishingProbability.toInt(),
+                    reason = "Stage2 모델 비활성화 (OOM 회피)",
+                    processingTimeMs = 0
                 )
-                Log.i(TAG, "2단계 완료 - 결과: ${stage2Result.result}, 신뢰도: ${stage2Result.confidence}%, 시간: ${stage2Result.processingTimeMs}ms")
-                
-                // 최종 판정: 가중 평균
-                val finalProb = (stage1Result.phishingProbability * STAGE1_WEIGHT) + 
-                               (stage2Result.confidence * STAGE2_WEIGHT)
-                
+
+                // 최종 판정: 1단계 결과만 사용
+                val finalProb = stage1Result.phishingProbability
+
                 val finalResult = if (finalProb >= PHISHING_THRESHOLD) "피싱" else "정상"
-                
-                val method = "1단계(${stage1Result.phishingProbability.toInt()}%) × ${(STAGE1_WEIGHT * 100).toInt()}% + " +
-                           "2단계(${stage2Result.confidence}%) × ${(STAGE2_WEIGHT * 100).toInt()}% = ${finalProb.toInt()}%"
-                
+
+                val method = "1단계(${stage1Result.phishingProbability.toInt()}%)만 사용 (Stage2 비활성화)"
+
                 // 성능 지표 수집
                 val finalRam = getMemoryUsageMb()
                 val totalTime = System.currentTimeMillis() - overallStartTime

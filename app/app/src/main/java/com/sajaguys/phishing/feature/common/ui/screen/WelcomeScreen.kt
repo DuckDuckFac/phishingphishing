@@ -31,19 +31,18 @@ fun WelcomeScreen(
     onTestPhishing: () -> Unit,
     onTestStt: () -> Unit = {},
     onTestRealtime: () -> Unit = {},
+    onOpenRecordingFolder: () -> Unit = {},
     onLogin: () -> Unit,
     onNavigateToHome: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    
-    // 권한 요청 런처
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            // 권한이 허용되었으므로 테스트 재시도
             testRecordingRecovery(context, coroutineScope)
         } else {
             android.widget.Toast.makeText(
@@ -53,7 +52,7 @@ fun WelcomeScreen(
             ).show()
         }
     }
-    
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -66,13 +65,13 @@ fun WelcomeScreen(
             style = MaterialTheme.typography.displayLarge,
             modifier = Modifier.padding(bottom = 16.dp)
         )
-        
+
         Text(
             text = "실시간 피싱 탐지 앱",
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(bottom = 48.dp)
         )
-        
+
         Button(
             onClick = onStartRecording,
             modifier = Modifier
@@ -85,7 +84,20 @@ fun WelcomeScreen(
                 style = MaterialTheme.typography.titleMedium
             )
         }
-        
+
+        OutlinedButton(
+            onClick = onOpenRecordingFolder,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = "통화 녹음 폴더 선택",
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+
         OutlinedButton(
             onClick = onTestPhishing,
             modifier = Modifier
@@ -98,7 +110,7 @@ fun WelcomeScreen(
                 style = MaterialTheme.typography.titleMedium
             )
         }
-        
+
         OutlinedButton(
             onClick = onTestStt,
             modifier = Modifier
@@ -111,7 +123,7 @@ fun WelcomeScreen(
                 style = MaterialTheme.typography.titleMedium
             )
         }
-        
+
         OutlinedButton(
             onClick = onTestRealtime,
             modifier = Modifier
@@ -125,7 +137,7 @@ fun WelcomeScreen(
                 fontWeight = FontWeight.Bold
             )
         }
-        
+
         Button(
             onClick = onLogin,
             modifier = Modifier
@@ -138,21 +150,18 @@ fun WelcomeScreen(
                 style = MaterialTheme.typography.titleMedium
             )
         }
-        
+
         OutlinedButton(
             onClick = {
-                // 권한 확인 후 요청 또는 테스트 실행
                 val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     android.Manifest.permission.READ_MEDIA_AUDIO
                 } else {
                     android.Manifest.permission.READ_EXTERNAL_STORAGE
                 }
-                
+
                 if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
-                    // 권한이 이미 있으면 테스트 실행
                     testRecordingRecovery(context, coroutineScope)
                 } else {
-                    // 권한 요청
                     permissionLauncher.launch(permission)
                 }
             },
@@ -166,7 +175,7 @@ fun WelcomeScreen(
                 style = MaterialTheme.typography.titleMedium
             )
         }
-        
+
         OutlinedButton(
             onClick = onNavigateToHome,
             modifier = Modifier
@@ -185,9 +194,9 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
     coroutineScope.launch {
         withContext(Dispatchers.IO) {
             val dir = context.filesDir.resolve("recordings")
-            
+
             Log.i("REC-TEST", "=== 녹음 파일 복구 테스트 시작 ===")
-            
+
             // 가능한 여러 경로 시도
             val possiblePaths = listOf(
                 "/sdcard/REC_broken_trunc.m4a",
@@ -199,7 +208,7 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                 "/storage/emulated/0/Sounds",
                 "/storage/emulated/0/Music/Recordings",
             )
-            
+
             // 먼저 명시된 파일 경로 확인
             var broken: File? = null
             for (path in possiblePaths.take(4)) {
@@ -211,7 +220,7 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                     break
                 }
             }
-            
+
             // 명시된 파일이 없으면 녹음 디렉토리에서 최신 파일 찾기
             if (broken == null) {
                 Log.i("REC-TEST", "명시된 파일 없음. 녹음 디렉토리 검색 중...")
@@ -233,7 +242,7 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                     }
                 }
             }
-            
+
             if (broken == null || !broken.exists() || !broken.isFile) {
                 val message = "테스트용 녹음 파일을 찾을 수 없습니다.\n\n가능한 위치:\n${possiblePaths.joinToString("\n")}\n\n또는 /sdcard/에 REC_broken_trunc.m4a 파일을 만들어주세요."
                 Log.e("REC-TEST", message)
@@ -242,14 +251,14 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                 }
                 return@withContext
             }
-            
+
             // 권한 확인
             val hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
             } else {
                 ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
             }
-            
+
             if (!hasPermission) {
                 val permName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) "READ_MEDIA_AUDIO" else "READ_EXTERNAL_STORAGE"
                 val message = "권한이 없습니다: $permName\n설정에서 권한을 허용해주세요."
@@ -259,7 +268,7 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                 }
                 return@withContext
             }
-            
+
             Log.i("REC-TEST", "원본 파일: ${broken.absolutePath}")
             Log.i("REC-TEST", "원본 존재: ${broken.exists()}")
             Log.i("REC-TEST", "원본 크기: ${broken.length()} bytes")
@@ -271,21 +280,21 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
             }
             Log.i("REC-TEST", "권한 상태: READ_MEDIA_AUDIO=${hasPermission}")
             Log.i("REC-TEST", "작업 디렉토리: ${dir.absolutePath}")
-            
+
             runCatching {
                 Log.i("REC-TEST", "[WelcomeScreen] snapshotAndFinalize 호출 전")
                 // 복구 실행
                 val out = RecordingSnapshotter.snapshotAndFinalize(broken, dir, dir)
                 Log.i("REC-TEST", "[WelcomeScreen] snapshotAndFinalize 호출 후 성공")
-                
+
                 Log.i("REC-TEST", "=== 복구 완료 ===")
                 Log.i("REC-TEST", "출력 파일: ${out.absolutePath}")
                 Log.i("REC-TEST", "출력 크기: ${out.length()} bytes")
-                
+
                 // 검증 1: 파일 크기 비교
                 val sizeDiff = out.length() - broken.length()
                 Log.i("REC-TEST", "크기 차이: $sizeDiff bytes")
-                
+
                 // 검증 2: MediaMetadataRetriever로 duration 확인
                 val mmr = MediaMetadataRetriever()
                 try {
@@ -293,16 +302,16 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                     val durationStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     val durationMs = durationStr?.toLongOrNull() ?: 0L
                     val durationSec = durationMs / 1000.0
-                    
+
                     Log.i("REC-TEST", "=== 재생 가능성 검증 ===")
                     Log.i("REC-TEST", "Duration: ${durationMs}ms (${durationSec}초)")
-                    
+
                     // 검증 3: 포맷 정보
                     val mimeType = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
                     val bitrate = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
                     Log.i("REC-TEST", "MIME Type: $mimeType")
                     Log.i("REC-TEST", "Bitrate: $bitrate")
-                    
+
                     if (durationMs > 0) {
                         Log.i("REC-TEST", "✅ 재생 가능한 완성본입니다!")
                         withContext(Dispatchers.Main) {
@@ -334,9 +343,9 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                 } finally {
                     mmr.release()
                 }
-                
+
                 Log.i("REC-TEST", "=== 테스트 종료 ===")
-                
+
             }.onFailure { e ->
                 Log.e("REC-TEST", "복구 실패", e)
                 val errorMessage = buildString {
@@ -346,7 +355,7 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
                         append("\n원인: ")
                         append(cause.message ?: cause.javaClass.simpleName)
                     }
-                    if (e.message?.contains("권한", ignoreCase = true) == true || 
+                    if (e.message?.contains("권한", ignoreCase = true) == true ||
                         e.message?.contains("permission", ignoreCase = true) == true ||
                         e.message?.contains("canRead", ignoreCase = true) == true) {
                         append("\n\n권한 문제일 수 있습니다. 설정 > 앱 권한에서 '오디오' 또는 '저장 공간' 권한을 확인해주세요.")

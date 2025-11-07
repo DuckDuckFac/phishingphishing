@@ -10,6 +10,7 @@ import com.sajaguys.phishing.core.session.SessionManager
 import com.sajaguys.phishing.core.session.SessionState
 import com.sajaguys.phishing.core.session.rememberSessionState
 import com.sajaguys.phishing.feature.auth.ui.screen.LoginRoute
+import com.sajaguys.phishing.feature.callrecording.ui.screen.CallRecordingSettingsRoute
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecordingDirectionIntroScreen
 import com.sajaguys.phishing.feature.common.ui.screen.WelcomeScreen
 import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionHistoryRoute
@@ -46,6 +47,9 @@ fun AppNavHost() {
                 onTestRealtime = {
                     navController.navigate("realtime-test")
                 },
+                onOpenRecordingFolder = {
+                    navController.navigate("call-recording-settings")
+                },
                 onLogin = { 
                     navController.navigate("login") 
                 },
@@ -79,6 +83,12 @@ fun AppNavHost() {
             )
         }
         
+        composable("call-recording-settings") {
+            CallRecordingSettingsRoute(
+                onBackClick = { navController.popBackStack() }
+            )
+        }
+
         composable("phishing-test") {
             PhishingDetectionScreen()
         }
