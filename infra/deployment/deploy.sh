@@ -5,12 +5,12 @@ set -e
 
 # Configuration
 # These variables are expected to be set in the CI/CD environment
-# CI_REGISTRY_IMAGE: e.g., registry.gitlab.com/user/project/backend
+# BACKEND_IMAGE_NAME: e.g., my-project/phishing-backend
 # CI_COMMIT_SHA: The commit SHA of the build
 # DEPLOY_PATH: The absolute path on the server where the project is, e.g., /home/user/phishing-phishing
-# CI_REGISTRY_USER: GitLab username for registry login
-# CI_REGISTRY_PASSWORD: GitLab token for registry login
-# CI_REGISTRY: GitLab registry URL
+# DOCKER_REGISTRY_URL: The URL of the custom Docker registry
+# DOCKER_REGISTRY_USER: The username for the custom registry
+# DOCKER_REGISTRY_PASSWORD: The password for the custom registry
 
 # --- 1. Determine Blue/Green environments ---
 echo "Determining current active and new target environments..."
@@ -34,11 +34,11 @@ echo "Deploying to new environment: ${NEW_COLOR}"
 echo "Starting new ${NEW_COLOR} environment..."
 
 # Set the image for the new environment
-export BACKEND_IMAGE="${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+export BACKEND_IMAGE="${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA}"
 COMPOSE_FILE="deployment/docker-compose.${NEW_COLOR}.production.yml"
 
-# Log in to GitLab registry
-docker login -u ${CI_REGISTRY_USER} -p ${CI_REGISTRY_PASSWORD} ${CI_REGISTRY}
+# Log in to custom Docker registry
+docker login -u ${DOCKER_REGISTRY_USER} -p ${DOCKER_REGISTRY_PASSWORD} ${DOCKER_REGISTRY_URL}
 
 # Pull the new image
 docker pull ${BACKEND_IMAGE}
