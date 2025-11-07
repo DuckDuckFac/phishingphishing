@@ -1,0 +1,29 @@
+services:
+  backend-green:
+    image: ${BACKEND_IMAGE}
+    container_name: phishing-backend-green
+    env_file:
+      - .env.production.local
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+    networks:
+      - caddy-network
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+
+networks:
+  caddy-network:
+    external: true
