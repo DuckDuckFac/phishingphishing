@@ -3,7 +3,7 @@ gitlab-runner/config/
 
 # Docker Registry
 docker-registry/auth/
-dockre-registry/data/
+docker-registry/data/
 
 #Dozzle
 dozzle/dozzle-data/
