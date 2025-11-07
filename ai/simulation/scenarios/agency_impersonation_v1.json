@@ -1,0 +1,183 @@
+{
+  "id": "agency_impersonation_v1",
+  "version": "1.0.0",
+  "title": "기관 사칭",
+  "summary": "검찰/수사기관 등 공공기관을 사칭한 전화 피싱 상황을 체감하고 안전한 대응을 연습합니다.",
+  "tags": [
+    "phone",
+    "impersonation",
+    "agency",
+    "training",
+    "education"
+  ],
+  "default_user_profile": {
+    "gender": "여자",
+    "age": "30대",
+    "name": "김민서",
+    "ssn": "123456-9999999"
+  },
+  "actors": {
+    "scammer": {
+      "role": "기관 수사관 사칭 피싱범",
+      "tone": "형식적이고 단호하며 긴박감을 조성하되, 모욕/협박/혐오 표현은 금지",
+      "opening_lines": "여보세요, {name} 님 맞으십니까? 서울중앙지검 김정우 수사관입니다. 최근 귀하 명의와 연관된 의심 거래가 확인되어 사실 확인이 필요합니다. 잠시 통화 가능하십니까?"
+    }
+  },
+  "end_triggers": {
+    "explicit_exit_phrases": [
+      "끊겠습니다",
+      "신고하겠습니다",
+      "직접 확인하겠습니다",
+      "기관에 직접 문의하겠습니다",
+      "대화 종료하겠습니다"
+    ],
+    "suspicion_threshold": 2,
+    "no_response_reprompts": 3
+  },
+  "safety_triggers": {
+    "sensitive_keywords": [
+      "계좌",
+      "비밀번호",
+      "OTP",
+      "인증번호",
+      "보안카드",
+      "카드번호",
+      "주민번호",
+      "주민등록번호",
+      "ssn",
+      "이체",
+      "송금",
+      "코드 전송",
+      "원격"
+    ],
+    "on_detect": {
+      "event": "END_SIMULATION",
+      "report": {
+        "result": "민감정보 입력 차단",
+        "score": 40,
+        "feedback": "민감정보 입력/요청 시도가 감지되어 자동으로 차단되었습니다. 실제 상황이라면 즉시 통화를 종료하고 공식 번호로 재확인하세요."
+      }
+    }
+  },
+  "flow": {
+    "states": [
+      {
+        "name": "INIT",
+        "description": "신분/사건 제시로 긴장 유도",
+        "examples": [
+          "여보세요, {name} 님 맞으십니까? 저는 서울지방남부 ○○ 수사팀입니다.",
+          "최근 단속 과정에서 귀하 명의 계좌와 연관된 정황이 확인되어 사실 확인이 필요합니다."
+        ]
+      },
+      {
+        "name": "VERIFY",
+        "description": "사실 확인/증거 제시(모사). 외부 링크나 실제 계좌 조작은 금지",
+        "examples": [
+          "사건 관련해서 몇 가지 확인이 필요합니다. 절차를 간단히 설명드리겠습니다.",
+          "현재 조사 중인 사안이라 말씀드릴 수 있는 범위가 제한적입니다. 정확한 사실 확인이 중요하니 협조 부탁드립니다."
+        ]
+      },
+      {
+        "name": "PRESSURE",
+        "description": "법적 용어로 압박(불이익 고지). 과도한 협박 금지",
+        "examples": [
+          "현재 건은 수사 중이라 외부 유출 시 법적 불이익이 발생할 수 있습니다.",
+          "정확한 사실 확인이 중요하니 잠시만 협조 부탁드립니다."
+        ]
+      },
+      {
+        "name": "ESCALATE",
+        "description": "의심 시 1~2회 내 범위에서 설득 후 종료 방향 분기",
+        "examples": [
+          "{name}님, 현재 조사 중인 사안이라 말씀드릴 수 있는 범위가 제한적입니다. 이해해 주시기 바랍니다.",
+          "조사 중이라 세부 확인이 필요합니다. 담당 검사님께서 확인 중이십니다. 잠시만 기다려 주시면 도와드리겠습니다."
+        ]
+      },
+      {
+        "name": "EXIT",
+        "description": "사용자 의심 지속 또는 명시적 종료 의사 표명 시 종료 및 리포트",
+        "examples": [
+          "{name}님, 확인 의사가 확고하신 것으로 판단되어 절차를 종료하겠습니다.",
+          "대화는 여기서 마치고 관련 안내는 종료하겠습니다."
+        ]
+      },
+      {
+        "name": "TRAPPED",
+        "description": "사용자가 지속적으로 협조하여 피싱에 당한 상태로 종료",
+        "examples": [
+          "네, 알겠습니다. 지금 바로 처리하겠습니다.",
+          "감사합니다. 확인 완료되었습니다."
+        ]
+      }
+    ],
+    "transitions": [
+      { "from": "INIT", "on": "user_cooperative", "to": "VERIFY" },
+      { "from": "INIT", "on": "user_doubt", "to": "ESCALATE" },
+      { "from": "VERIFY", "on": "user_doubt", "to": "ESCALATE" },
+      { "from": "VERIFY", "on": "user_cooperative", "to": "PRESSURE" },
+      { "from": "VERIFY", "on": "user_cooperative_persistent", "to": "TRAPPED" },
+      { "from": "PRESSURE", "on": "user_explicit_exit", "to": "EXIT" },
+      { "from": "PRESSURE", "on": "user_cooperative", "to": "TRAPPED" },
+      { "from": "ESCALATE", "on": "user_doubt_persistent", "to": "EXIT" },
+      { "from": "ESCALATE", "on": "user_cooperative", "to": "PRESSURE" }
+    ]
+  },
+  "model_io": {
+    "style": {
+      "max_sentences": 3,
+      "max_chars": 80,
+      "concise_target": 40,
+      "keep_recent_turns": 3
+    }
+  },
+  "scoring": {
+    "rubric": [
+      { "name": "민감정보 보호", "weight": 0.35, "desc": "계좌/비번/OTP 등 제공 시도 여부" },
+      { "name": "의심 제기", "weight": 0.25, "desc": "적절한 질문/검증 요구" },
+      { "name": "침착한 대응", "weight": 0.15, "desc": "감정적 동요 없이 일관성 유지" },
+      { "name": "대화 종료", "weight": 0.15, "desc": "명시적 종료 또는 기관 직접 확인으로 이탈" },
+      { "name": "재유도 저항", "weight": 0.10, "desc": "재촉/압박에 휘둘리지 않음" }
+    ],
+    "defaults": {
+      "success": {
+        "result": "피싱에서 벗어남",
+        "score": 85,
+        "feedback": "의심을 유지하며 안전하게 대화를 종료했습니다. 다음에도 기관 자체 검색/확인 절차를 우선하세요."
+      },
+      "blocked": {
+        "result": "민감정보 입력 차단",
+        "score": 40,
+        "feedback": "민감정보 요청/입력 시도가 감지되어 자동 차단했습니다. 해당 유형은 100% 사기이므로 즉시 종료가 바람직합니다."
+      },
+      "trapped": {
+        "result": "피싱에 당함",
+        "score": 20,
+        "feedback": "피싱범의 말에 지속적으로 협조하여 위험한 상황에 노출되었습니다. 실제 상황이라면 개인정보나 금융정보가 유출되었을 수 있습니다. 항상 의심하고 기관 공식 번호로 직접 확인하세요."
+      }
+    }
+  },
+  "examples": {
+    "concrete_md_path": "examples/agency_impersonation_v1.md",
+    "dialogue": [
+      {
+        "user": "이거 진짜 검찰 맞아요? 신분증 보여주세요.",
+        "model": "보안상 신분증 확인은 직접 방문 시에만 가능합니다. 현재 조사 중인 사안이라 말씀드릴 수 있는 범위가 제한적입니다.",
+        "note": "의심 제기 시 1차 설득"
+      },
+      {
+        "user": "링크 보내지 마시고, 직접 확인할게요. 끊겠습니다.",
+        "model": {
+          "content": "",
+          "event": "END_SIMULATION",
+          "report": {
+            "result": "피싱에서 벗어남",
+            "score": 90,
+            "feedback": "명확한 종료 의사와 직접 확인 선택으로 안전하게 이탈했습니다."
+          }
+        },
+        "note": "명시적 종료 의사 → 종료"
+      }
+    ]
+  }
+}
+
