@@ -45,7 +45,7 @@ docker pull ${BACKEND_IMAGE}
 
 # Start the new container
 # The service name inside the compose file is backend-blue or backend-green
-docker-compose -f ${COMPOSE_FILE} up -d --no-deps backend-${NEW_COLOR}
+docker compose -f ${COMPOSE_FILE} up -d --no-deps backend-${NEW_COLOR}
 
 # --- 3. Health Check ---
 echo "Waiting for ${NEW_COLOR} container to be healthy..."
@@ -67,7 +67,7 @@ done
 if [ "$is_healthy" = false ]; then
     echo "${NEW_COLOR} container failed to become healthy. Aborting deployment."
     # Rollback: stop the new container
-    docker-compose -f ${COMPOSE_FILE} down
+    docker compose -f ${COMPOSE_FILE} down
     exit 1
 fi
 
@@ -85,6 +85,6 @@ echo "Traffic switched successfully."
 echo "Stopping the old ${CURRENT_COLOR} environment..."
 OLD_COMPOSE_FILE="deployment/docker-compose.${CURRENT_COLOR}.production.yml"
 # We only stop the specific service, not the whole compose file
-docker-compose -f ${OLD_COMPOSE_FILE} stop backend-${CURRENT_COLOR}
+docker compose -f ${OLD_COMPOSE_FILE} stop backend-${CURRENT_COLOR}
 
 echo "Deployment to ${NEW_COLOR} completed successfully."
