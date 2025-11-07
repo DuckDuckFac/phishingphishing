@@ -2,11 +2,13 @@
 
 k13b104.p.ssafy.io {
 	handle /v2/* {
-		reverse_proxy docker-registry:5000
+		reverse_proxy docker-registry:5000 {
+			flush_interval -1
+		}
 	}
 
-	# Backend service (Blue/Green)
-	handle_path /api* /swagger-ui* /v3/api-docs* /oauth2/authorization* {
+	@backend path /api* /swagger-ui* /v3/api-docs* /oauth2/authorization*
+	handle @backend {
 		reverse_proxy phishing-backend-blue:8080
 	}
 
