@@ -135,7 +135,7 @@ deploy-backend:
     - '[[ -f /.dockerenv ]] && echo -e "Host *\n\tStrictHostKeyChecking no\n\n" > ~/.ssh/config'
   script:
     - echo "Decoding and copying production environment file to server..."
-    - echo "$PRODUCTION_ENV_FILE_B64" | base64 -d | ssh ${SSH_USER}@${SSH_HOST} "cat > ${DEPLOY_PATH}/infra/deployment/.env.production.local"
+    - printf '%s' "$PRODUCTION_ENV_FILE_B64" | base64 -d | ssh ${SSH_USER}@${SSH_HOST} "cat > ${DEPLOY_PATH}/infra/deployment/.env.production.local"
     - echo "Deploying backend to production..."
     - >
       ssh ${SSH_USER}@${SSH_HOST}
