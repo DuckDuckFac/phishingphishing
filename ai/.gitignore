@@ -417,3 +417,5 @@ gitattributes
 *.onnx
 *.data
 *.jinja
+license
+*.db
