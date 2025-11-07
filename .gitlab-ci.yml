@@ -114,7 +114,7 @@ build-backend:
         --frontend dockerfile.v0 \
         --local context=./backend \
         --local dockerfile=./backend \
-        --output type=image,name=${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA},push=true
+        --output type=image,name=${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA},push=true
 
   rules:
     - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-74-빌드-배포-파이프라인"'

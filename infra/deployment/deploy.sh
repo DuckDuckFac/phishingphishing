@@ -34,7 +34,7 @@ echo "Deploying to new environment: ${NEW_COLOR}"
 echo "Starting new ${NEW_COLOR} environment..."
 
 # Set the image for the new environment
-export BACKEND_IMAGE="${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA}"
+export BACKEND_IMAGE="${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA}"
 COMPOSE_FILE="deployment/docker-compose.${NEW_COLOR}.production.yml"
 
 # Log in to custom Docker registry
