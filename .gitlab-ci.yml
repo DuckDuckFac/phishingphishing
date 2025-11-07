@@ -134,18 +134,28 @@ deploy-backend:
     - chmod 700 ~/.ssh
     - '[[ -f /.dockerenv ]] && echo -e "Host *\n\tStrictHostKeyChecking no\n\n" > ~/.ssh/config'
   script:
-    - echo "Decoding and copying production environment file to server..."
-    - printf '%s' "$PRODUCTION_ENV_FILE_B64" | base64 -d | ssh ${SSH_USER}@${SSH_HOST} "cat > ${DEPLOY_PATH}/infra/deployment/.env.production.local"
-    - echo "Deploying backend to production..."
-    - >
-      ssh ${SSH_USER}@${SSH_HOST}
-      "export BACKEND_IMAGE_NAME=${BACKEND_IMAGE_NAME};
-       export CI_COMMIT_SHA=${CI_COMMIT_SHA};
-       export DEPLOY_PATH=${DEPLOY_PATH};
-       export DOCKER_REGISTRY_URL=${DOCKER_REGISTRY_URL};
-       export DOCKER_REGISTRY_USER=${DOCKER_REGISTRY_USER};
-       export DOCKER_REGISTRY_PASSWORD=${DOCKER_REGISTRY_PASSWORD};
-       bash ${DEPLOY_PATH}/infra/deployment/deploy.sh"
+    - echo "Connecting to server to deploy..."
+    - |
+      printf '%s' "$PRODUCTION_ENV_FILE_B64" | base64 -d | ssh ${SSH_USER}@${SSH_HOST} "
+        set -e
+        echo '--- Transferring environment file ---'
+        cat > ${DEPLOY_PATH}/infra/deployment/.env.production.local
+
+        echo '--- Updating repository on server ---'
+        cd ${DEPLOY_PATH}
+        git fetch origin
+        git checkout ${CI_COMMIT_SHA}
+        echo '--- Repository updated ---'
+
+        echo '--- Executing deployment script ---'
+        export BACKEND_IMAGE_NAME=${BACKEND_IMAGE_NAME}
+        export CI_COMMIT_SHA=${CI_COMMIT_SHA}
+        export DEPLOY_PATH=${DEPLOY_PATH}
+        export DOCKER_REGISTRY_URL=${DOCKER_REGISTRY_URL}
+        export DOCKER_REGISTRY_USER=${DOCKER_REGISTRY_USER}
+        export DOCKER_REGISTRY_PASSWORD=${DOCKER_REGISTRY_PASSWORD}
+        bash ${DEPLOY_PATH}/infra/deployment/deploy.sh
+      "
 
   rules:
     - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-74-빌드-배포-파이프라인"'

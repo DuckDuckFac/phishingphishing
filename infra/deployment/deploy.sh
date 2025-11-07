@@ -12,13 +12,6 @@ set -e
 # DOCKER_REGISTRY_USER: The username for the custom registry
 # DOCKER_REGISTRY_PASSWORD: The password for the custom registry
 
-# --- 0. Update the repository ---
-echo "Updating the repository to commit ${CI_COMMIT_SHA}..."
-cd ${DEPLOY_PATH}
-git fetch origin
-git checkout ${CI_COMMIT_SHA}
-echo "Repository updated successfully."
-
 # --- 1. Determine Blue/Green environments ---
 echo "Determining current active and new target environments..."
 
