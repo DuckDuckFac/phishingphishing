@@ -413,6 +413,10 @@ ai/stt/output/
 ai/stt/whisper.cpp/build/
 
 gitattributes
-.md
+
+# model files
 *.onnx
+*.data
 *.jinja
+
+.md

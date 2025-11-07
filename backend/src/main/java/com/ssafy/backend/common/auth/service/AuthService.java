@@ -1,6 +1,5 @@
 package com.ssafy.backend.common.auth.service;
 
-import com.ssafy.backend.common.auth.dto.request.SocialLoginRequest;
 import com.ssafy.backend.common.auth.dto.response.LoginResponse;
 
 public interface AuthService {
