@@ -17,6 +17,8 @@ import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionReportS
 import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
 import com.sajaguys.phishing.feature.settings.ui.screen.SettingsRoute
+import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationChatRoute
+import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationConsentRoute
 import com.sajaguys.phishing.feature.stt.ui.screen.SttScreen
 import com.sajaguys.phishing.feature.test.TestRealtimeRoute
 
@@ -98,6 +100,9 @@ fun AppNavHost() {
                 },
                 onNavigateToSettings = {
                     navController.navigate("settings")
+                },
+                onNavigateToSimulation = {
+                    navController.navigate("simulation-consent")
                 }
             )
         }
@@ -128,6 +133,27 @@ fun AppNavHost() {
             val detectionId = backStackEntry.arguments?.getString("detectionId") ?: ""
             DetectionReportScreen(
                 detectionId = detectionId,
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        composable("simulation-consent") {
+            SimulationConsentRoute(
+                onStartSimulation = {
+                    navController.navigate("simulation-chat") {
+                        popUpTo("simulation-consent") { inclusive = true }
+                    }
+                },
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        composable("simulation-chat") {
+            SimulationChatRoute(
                 onBackClick = {
                     navController.popBackStack()
                 }
