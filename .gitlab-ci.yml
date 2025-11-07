@@ -103,9 +103,13 @@ build-backend:
     entrypoint: [""]
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  before_script:
+    - apk add --no-cache coreutils
   script:
-    - echo "Logging in to GitLab Container Registry..."
-    - echo "$CI_REGISTRY_PASSWORD" | buildctl-daemonless.sh login --username $CI_REGISTRY_USER --password-stdin $CI_REGISTRY
+    - echo "Configuring Docker credentials for GitLab Registry..."
+    - mkdir -p ~/.docker
+    - AUTH=$(echo -n "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}" | base64)
+    - echo "{\"auths\":{\"$CI_REGISTRY\":{\"auth\":\"$AUTH\"}}}" > ~/.docker/config.json
     - echo "Building and pushing backend image..."
     - |
       buildctl-daemonless.sh build \
