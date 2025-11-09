@@ -1,5 +1,9 @@
 # Caddy reverse proxy configuration
 
+{
+	admin 0.0.0.0:2019
+}
+
 k13b104.p.ssafy.io {
 	handle /v2/* {
 		reverse_proxy docker-registry:5000 {
