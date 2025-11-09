@@ -143,8 +143,17 @@ deploy-backend:
 
         echo '--- Updating repository on server ---'
         cd ${DEPLOY_PATH}
+
+        # Backup Caddyfile to preserve current blue/green routing
+        cp infra/caddy/Caddyfile /tmp/Caddyfile.backup
+
         git fetch origin
-        git checkout ${CI_COMMIT_SHA}
+        git checkout -f ${CI_COMMIT_SHA}
+
+        # Restore Caddyfile to maintain current routing
+        cp /tmp/Caddyfile.backup infra/caddy/Caddyfile
+        rm /tmp/Caddyfile.backup
+
         echo '--- Repository updated ---'
 
         echo '--- Executing deployment script ---'
