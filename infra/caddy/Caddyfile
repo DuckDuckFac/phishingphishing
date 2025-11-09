@@ -1,24 +1,19 @@
 # Caddy reverse proxy configuration
 
+{
+	admin 0.0.0.0:2019
+}
+
 k13b104.p.ssafy.io {
 	handle /v2/* {
-		reverse_proxy docker-registry:5000
+		reverse_proxy docker-registry:5000 {
+			flush_interval -1
+		}
 	}
 
-	handle /swagger-ui* {
-		reverse_proxy backend:8080
-	}
-
-	handle /v3/api-docs* {
-		reverse_proxy backend:8080
-	}
-
-	handle /api/v1/auth* {
-		reverse_proxy backend:8080
-	}
-
-	handle /oauth2/authorization* {
-		reverse_proxy backend:8080
+	@backend path /api* /swagger-ui* /v3/api-docs* /oauth2/authorization*
+	handle @backend {
+		reverse_proxy phishing-backend-blue:8080
 	}
 
 	handle /dozzle* {

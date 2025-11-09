@@ -1,5 +1,8 @@
 stages:
   - test
+  - build
+  - deploy
+
 # ------------------------------
 # Build Test for Merge Requests to dev Branch
 # ------------------------------
@@ -14,9 +17,6 @@ backend-build-test:
 
   script:
     - echo "Running build test for merge request..."
-    # 'build-test'는 빌드 성공 여부만 확인하면 되므로,
-    # 이미지를 로컬 디렉터리(잡 종료 시 사라짐)로 출력합니다.
-    # 이 방식은 레지스트리 인증(login)이 전혀 필요 없습니다.
     - |
       buildctl-daemonless.sh build \
         --frontend dockerfile.v0 \
@@ -33,7 +33,6 @@ backend-build-test:
 
 # ------------------------------
 # Android Build Test for Merge Requests to dev Branch
-# (With SDK Caching)
 # ------------------------------
 android-build-test:
   stage: test
@@ -93,3 +92,88 @@ android-build-test:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS == ""'
       when: on_success
     - when: never
+
+# ------------------------------
+# Build Backend Image
+# ------------------------------
+build-backend:
+  stage: build
+  image:
+    name: moby/buildkit:rootless
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  script:
+    - echo "Configuring Docker credentials for custom registry..."
+    - mkdir -p ~/.docker
+    - AUTH=$(echo -n "${DOCKER_REGISTRY_USER}:${DOCKER_REGISTRY_PASSWORD}" | base64)
+    - echo "{\"auths\":{\"$DOCKER_REGISTRY_URL\":{\"auth\":\"$AUTH\"}}}" > ~/.docker/config.json
+    - echo "Building and pushing backend image..."
+    - |
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=./backend \
+        --local dockerfile=./backend \
+        --output type=image,name=${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA},push=true
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success
+
+# ------------------------------
+# Deploy Backend to Production
+# ------------------------------
+deploy-backend:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache openssh-client bash coreutils
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - '[[ -f /.dockerenv ]] && echo -e "Host *\n\tStrictHostKeyChecking no\n\n" > ~/.ssh/config'
+  script:
+    - echo "Connecting to server to deploy..."
+    - |
+      printf '%s' "$PRODUCTION_ENV_FILE_B64" | base64 -d | ssh ${SSH_USER}@${SSH_HOST} "
+        set -e
+        echo '--- Transferring environment file ---'
+        cat > ${DEPLOY_PATH}/infra/deployment/.env.production.local
+
+        echo '--- Updating repository on server ---'
+        cd ${DEPLOY_PATH}
+
+        # Detect current active environment (blue or green)
+        if grep -q 'phishing-backend-blue' infra/caddy/Caddyfile; then
+          CURRENT_ACTIVE='blue'
+        else
+          CURRENT_ACTIVE='green'
+        fi
+        echo \"Current active environment: \${CURRENT_ACTIVE}\"
+
+        git fetch origin
+        git checkout -f ${CI_COMMIT_SHA}
+
+        # Apply current active environment to new Caddyfile
+        if [ \"\$CURRENT_ACTIVE\" = \"blue\" ]; then
+          sed -i 's/phishing-backend-green/phishing-backend-blue/g' infra/caddy/Caddyfile
+        else
+          sed -i 's/phishing-backend-blue/phishing-backend-green/g' infra/caddy/Caddyfile
+        fi
+
+        echo '--- Repository updated ---'
+
+        echo '--- Executing deployment script ---'
+        export BACKEND_IMAGE_NAME=${BACKEND_IMAGE_NAME}
+        export CI_COMMIT_SHA=${CI_COMMIT_SHA}
+        export DEPLOY_PATH=${DEPLOY_PATH}
+        export DOCKER_REGISTRY_URL=${DOCKER_REGISTRY_URL}
+        export DOCKER_REGISTRY_USER=${DOCKER_REGISTRY_USER}
+        export DOCKER_REGISTRY_PASSWORD=${DOCKER_REGISTRY_PASSWORD}
+        bash ${DEPLOY_PATH}/infra/deployment/deploy.sh
+      "
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success
