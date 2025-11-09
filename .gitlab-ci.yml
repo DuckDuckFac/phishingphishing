@@ -144,15 +144,23 @@ deploy-backend:
         echo '--- Updating repository on server ---'
         cd ${DEPLOY_PATH}
 
-        # Backup Caddyfile to preserve current blue/green routing
-        cp infra/caddy/Caddyfile /tmp/Caddyfile.backup
+        # Detect current active environment (blue or green)
+        if grep -q 'phishing-backend-blue' infra/caddy/Caddyfile; then
+          CURRENT_ACTIVE='blue'
+        else
+          CURRENT_ACTIVE='green'
+        fi
+        echo \"Current active environment: \${CURRENT_ACTIVE}\"
 
         git fetch origin
         git checkout -f ${CI_COMMIT_SHA}
 
-        # Restore Caddyfile to maintain current routing
-        cp /tmp/Caddyfile.backup infra/caddy/Caddyfile
-        rm /tmp/Caddyfile.backup
+        # Apply current active environment to new Caddyfile
+        if [ \"\$CURRENT_ACTIVE\" = \"blue\" ]; then
+          sed -i 's/phishing-backend-green/phishing-backend-blue/g' infra/caddy/Caddyfile
+        else
+          sed -i 's/phishing-backend-blue/phishing-backend-green/g' infra/caddy/Caddyfile
+        fi
 
         echo '--- Repository updated ---'
 
