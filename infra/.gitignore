@@ -7,3 +7,6 @@ docker-registry/data/
 
 #Dozzle
 dozzle/dozzle-data/
+
+# Blue-green deployment state
+deployment/active-env.txt
