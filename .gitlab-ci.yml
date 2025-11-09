@@ -117,7 +117,7 @@ build-backend:
         --output type=image,name=${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA},push=true
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-74-빌드-배포-파이프라인"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
 
 # ------------------------------
@@ -175,5 +175,5 @@ deploy-backend:
       "
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-74-빌드-배포-파이프라인"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
