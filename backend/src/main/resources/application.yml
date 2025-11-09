@@ -48,7 +48,6 @@ spring:
             user-info-uri: "https://kapi.kakao.com/v2/user/me"
             user-name-attribute: id
 
-
   jpa:
     properties:
       hibernate:
@@ -59,7 +58,7 @@ spring:
 # JWT 비밀키는 환경변수로, 만료 시간은 공통으로 설정합니다.
 jwt:
   secret: ${JWT_SECRET_KEY}
-  access-token-expire-length: 1800000    # 30분
+  access-token-expire-length: 1800000 # 30분
   refresh-token-expire-length: 1209600000 # 2주
 
 # GMS API 연동을 위한 설정
@@ -74,3 +73,7 @@ mobile:
 
 backend:
   base-url: ${BACKEND_BASE_URL}
+management:
+  endpoint:
+    health:
+      show-details: always

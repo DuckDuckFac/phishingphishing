@@ -21,6 +21,7 @@ services:
       MYSQL_URL: jdbc:mysql://mysql-db:3306/${MYSQL_DATABASE_NAME}
       MONGO_DB_URL: mongodb://mongo-db:27017/${MONGO_DATABASE_NAME}
       REDIS_HOST: redis-db
+      SPRING_PROFILES_ACTIVE: dev
     depends_on:
       - mysql-db
       - mongo-db
