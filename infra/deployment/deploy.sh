@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-# This script automates the blue-green deployment process.
+# This script automates the blue-green deployment process using Caddy API.
 
 # Configuration
 # These variables are expected to be set in the CI/CD environment
@@ -18,12 +18,28 @@ echo "Determining current active and new target environments..."
 # The project path on the deployment server
 cd ${DEPLOY_PATH}/infra
 
-# Grep for the active backend in Caddyfile
-if grep -q "phishing-backend-blue" caddy/Caddyfile; then
-    CURRENT_COLOR="blue"
+# State file to track active environment
+STATE_FILE="deployment/active-env.txt"
+
+# Read current active environment from state file
+if [ -f "$STATE_FILE" ]; then
+    CURRENT_COLOR=$(cat "$STATE_FILE")
+    echo "State file found: current active environment is ${CURRENT_COLOR}"
+else
+    # Fallback: check Caddyfile if state file doesn't exist
+    if grep -q "phishing-backend-blue" caddy/Caddyfile; then
+        CURRENT_COLOR="blue"
+    else
+        CURRENT_COLOR="green"
+    fi
+    echo "State file not found. Detected from Caddyfile: ${CURRENT_COLOR}"
+    echo "${CURRENT_COLOR}" > "$STATE_FILE"
+fi
+
+# Determine new environment
+if [ "$CURRENT_COLOR" = "blue" ]; then
     NEW_COLOR="green"
 else
-    CURRENT_COLOR="green"
     NEW_COLOR="blue"
 fi
 
@@ -44,13 +60,12 @@ docker login -u ${DOCKER_REGISTRY_USER} -p ${DOCKER_REGISTRY_PASSWORD} ${DOCKER_
 docker pull ${BACKEND_IMAGE}
 
 # Start the new container
-# The service name inside the compose file is backend-blue or backend-green
 docker compose -f ${COMPOSE_FILE} up -d --no-deps backend-${NEW_COLOR}
 
 # --- 3. Health Check ---
 echo "Waiting for ${NEW_COLOR} container to be healthy..."
 
-# Health check loop for up to 2 minutes.
+# Health check loop for up to 2 minutes
 end_time=$((SECONDS+120))
 is_healthy=false
 while [ $SECONDS -lt $end_time ]; do
@@ -65,26 +80,51 @@ while [ $SECONDS -lt $end_time ]; do
 done
 
 if [ "$is_healthy" = false ]; then
-    echo "${NEW_COLOR} container failed to become healthy. Aborting deployment."
+    echo "ERROR: ${NEW_COLOR} container failed to become healthy. Aborting deployment."
     # Rollback: stop the new container
-    docker compose -f ${COMPOSE_FILE} down
+    docker compose -f ${COMPOSE_FILE} stop backend-${NEW_COLOR}
+    echo "Deployment aborted. ${CURRENT_COLOR} environment remains active."
     exit 1
 fi
 
-# --- 4. Switch traffic ---
+# --- 4. Switch traffic using Caddy API ---
 echo "Switching Caddy to point to the ${NEW_COLOR} environment..."
 
-# Use sed to replace the backend in Caddyfile
-sed -i "s/phishing-backend-${CURRENT_COLOR}/phishing-backend-${NEW_COLOR}/g" caddy/Caddyfile
+# Backup current configuration for rollback
+BACKUP_CADDYFILE="caddy/Caddyfile.backup"
+cp caddy/Caddyfile "$BACKUP_CADDYFILE"
 
-# Reload Caddy to apply changes
-docker exec caddy caddy reload -c /etc/caddy/Caddyfile
-echo "Traffic switched successfully."
+# Create updated Caddyfile content
+NEW_CONFIG=$(sed "s/phishing-backend-${CURRENT_COLOR}/phishing-backend-${NEW_COLOR}/g" caddy/Caddyfile)
+
+# Load new configuration via Caddy API
+if ! echo "$NEW_CONFIG" | docker exec -i caddy curl -X POST "http://localhost:2019/load" \
+    -H "Content-Type: text/caddyfile" \
+    --data-binary @- -sf; then
+
+    echo "ERROR: Failed to load new Caddy configuration. Deployment aborted."
+    rm "$BACKUP_CADDYFILE"
+    docker compose -f ${COMPOSE_FILE} stop backend-${NEW_COLOR}
+    echo "${CURRENT_COLOR} environment remains active."
+    exit 1
+fi
+
+# Update the actual Caddyfile
+echo "$NEW_CONFIG" > caddy/Caddyfile
+
+# Clean up backup file
+rm "$BACKUP_CADDYFILE"
+
+# Update state file
+echo "${NEW_COLOR}" > "$STATE_FILE"
+echo "Caddy configuration updated and traffic switched successfully."
 
 # --- 5. Tear down the old environment ---
 echo "Stopping the old ${CURRENT_COLOR} environment..."
 OLD_COMPOSE_FILE="deployment/docker-compose.${CURRENT_COLOR}.production.yml"
-# We only stop the specific service, not the whole compose file
 docker compose -f ${OLD_COMPOSE_FILE} stop backend-${CURRENT_COLOR}
 
-echo "Deployment to ${NEW_COLOR} completed successfully."
+echo "================================================"
+echo "Deployment to ${NEW_COLOR} completed successfully!"
+echo "Old ${CURRENT_COLOR} environment has been stopped."
+echo "================================================"
