@@ -97,8 +97,8 @@ cp caddy/Caddyfile "$BACKUP_CADDYFILE"
 # Create updated Caddyfile content
 NEW_CONFIG=$(sed "s/phishing-backend-${CURRENT_COLOR}/phishing-backend-${NEW_COLOR}/g" caddy/Caddyfile)
 
-# Load new configuration via Caddy API
-if ! echo "$NEW_CONFIG" | docker exec -i caddy curl -X POST "http://localhost:2019/load" \
+# Load new configuration via Caddy Admin API (from host)
+if ! echo "$NEW_CONFIG" | curl -X POST "http://localhost:2019/load" \
     -H "Content-Type: text/caddyfile" \
     --data-binary @- -sf; then
 
