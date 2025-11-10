@@ -419,3 +419,4 @@ gitattributes
 *.jinja
 license
 *.db
+*.gguf
