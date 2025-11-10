@@ -10,6 +10,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,7 +68,7 @@ private fun IntroContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(color = MaterialTheme.colorScheme.surface),
+            .background(color = Color.White),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // 상단 여백
@@ -147,11 +148,11 @@ private fun IntroContent(
         
         Spacer(modifier = Modifier.weight(1f))
         
-        // 6. 하단 "이전/다음" 버튼 - NavigationButtons 컴포넌트 사용
+        // 6. 하단 "이전/다음" 버튼
         NavigationButtons(
             onPrevious = onPrevious,
             onNext = onNext,
-            showPrevious = true, // 이전 버튼 표시
+            showPrevious = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 24.dp)
@@ -170,7 +171,7 @@ private fun SettingsContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(color = MaterialTheme.colorScheme.surface),
+            .background(color = Color.White),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // 상단 여백
@@ -269,7 +270,7 @@ private fun CallRecordingSelectContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(color = MaterialTheme.colorScheme.surface),
+            .background(color = Color.White),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // 상단 여백
@@ -368,7 +369,7 @@ private fun ActivateCallRecordingContent(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(color = MaterialTheme.colorScheme.surface),
+            .background(color = Color.White),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // 상단 여백
