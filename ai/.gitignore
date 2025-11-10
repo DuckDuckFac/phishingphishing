@@ -420,3 +420,6 @@ gitattributes
 license
 *.db
 *.gguf
+*.gitattributes
+*.onnx_data
+*.model
