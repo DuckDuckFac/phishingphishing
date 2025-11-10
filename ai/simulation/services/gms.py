@@ -5,7 +5,7 @@
 """
 
 from typing import Any, Optional, List, Dict
-from config import GMS_API_KEY, GMS_API_URL, GMS_API_MODEL
+from config.app_config import GMS_API_KEY, GMS_API_URL, GMS_API_MODEL
 
 try:
     from openai import OpenAI  # type: ignore
