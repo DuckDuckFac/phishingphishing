@@ -138,6 +138,11 @@ class CallMonitoringService : Service() {
      * 실시간 분석 시작
      */
     private fun startRealtimeMonitoring(recordingFile: File, callId: String) {
+        if (!ENABLE_REALTIME_ANALYSIS) {
+            Log.d(TAG, "실시간 분석 비활성화 상태. 녹음 스냅샷만 수행합니다.")
+            return
+        }
+
         analysisJob?.cancel()
         analysisJob = serviceScope.launch {
             try {
@@ -165,7 +170,24 @@ class CallMonitoringService : Service() {
     private fun startLiveSnapshots(recordingFile: File) {
         snapshotJob?.cancel()
         snapshotJob = serviceScope.launch(Dispatchers.IO) {
+            var initialDelayPassed = false
             while (isActive) {
+                val fileSize = recordingFile.length()
+                if (!initialDelayPassed) {
+                    if (fileSize < MIN_SNAPSHOT_BYTES) {
+                        Log.d(TAG, "스냅샷 대기 중 - 파일 크기 ${fileSize} bytes")
+                        delay(SNAPSHOT_WAIT_INTERVAL_MS)
+                        continue
+                    }
+                    initialDelayPassed = true
+                }
+
+                if (fileSize < MIN_SNAPSHOT_BYTES) {
+                    Log.d(TAG, "스냅샷 건너뜀 - 최소 크기 미달 (${fileSize} < $MIN_SNAPSHOT_BYTES)")
+                    delay(SNAPSHOT_INTERVAL_MS)
+                    continue
+                }
+
                 try {
                     callRecordingManager.createLiveSnapshot(recordingFile)
                 } catch (e: Exception) {
@@ -194,7 +216,9 @@ class CallMonitoringService : Service() {
         serviceScope.launch {
             try {
                 Log.d(TAG, "실시간 분석 종료: $currentCallId")
-                stopRealtimeAnalysis()
+                if (ENABLE_REALTIME_ANALYSIS) {
+                    stopRealtimeAnalysis()
+                }
                 analysisJob?.cancel()
                 analysisJob = null
                 isMonitoring = false
@@ -240,7 +264,7 @@ class CallMonitoringService : Service() {
 
         serviceScope.cancel()
 
-        if (isMonitoring) {
+        if (isMonitoring && ENABLE_REALTIME_ANALYSIS) {
             serviceScope.launch {
                 stopRealtimeAnalysis()
             }
@@ -250,6 +274,9 @@ class CallMonitoringService : Service() {
     companion object {
         private const val TAG = "CallMonitoringService"
         private const val SNAPSHOT_INTERVAL_MS = 28_000L
+        private const val SNAPSHOT_WAIT_INTERVAL_MS = 1_000L
+        private const val MIN_SNAPSHOT_BYTES = 64 * 1024 // 64KB 이상일 때부터 스냅샷 수행
+        private const val ENABLE_REALTIME_ANALYSIS = false
     }
 }
 
