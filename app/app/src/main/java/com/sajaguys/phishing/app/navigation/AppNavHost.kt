@@ -12,6 +12,7 @@ import com.sajaguys.phishing.core.session.rememberSessionState
 import com.sajaguys.phishing.feature.auth.ui.screen.LoginRoute
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecordingDirectionIntroScreen
 import com.sajaguys.phishing.feature.common.ui.screen.WelcomeScreen
+import com.sajaguys.phishing.feature.countermeasure.ui.screen.CountermeasureRoute
 import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionHistoryRoute
 import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionReportScreen
 import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
@@ -98,6 +99,17 @@ fun AppNavHost() {
                 },
                 onNavigateToSettings = {
                     navController.navigate("settings")
+                },
+                onNavigateToCountermeasure = {
+                    navController.navigate("countermeasure")
+                }
+            )
+        }
+        
+        composable("countermeasure") {
+            CountermeasureRoute(
+                onBackClick = {
+                    navController.popBackStack()
                 }
             )
         }
