@@ -1,0 +1,133 @@
+# Promtail Configuration
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  # Docker 컨테이너 로그 수집
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+        filters:
+          - name: network
+            values: [caddy-network]  # caddy-network의 컨테이너만 수집
+
+    relabel_configs:
+      # 컨테이너 이름을 라벨로 추가
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: 'container'
+
+      # 컨테이너 ID를 라벨로 추가
+      - source_labels: ['__meta_docker_container_id']
+        target_label: 'container_id'
+        regex: '(.{12})'
+
+      # 이미지 이름을 라벨로 추가
+      - source_labels: ['__meta_docker_container_image']
+        target_label: 'image'
+
+      # job 라벨 설정 (백엔드는 특별 처리)
+      - source_labels: ['__meta_docker_container_name']
+        regex: '.*(phishing-backend-blue|phishing-backend-green).*'
+        target_label: 'job'
+        replacement: 'backend'
+
+      # 백엔드가 아닌 경우 컨테이너 이름을 job으로
+      - source_labels: ['__meta_docker_container_name', 'job']
+        regex: '/(.*);'
+        target_label: 'job'
+        replacement: '$1'
+
+      # Blue/Green 배포 환경 구분
+      - source_labels: ['__meta_docker_container_name']
+        regex: '.*blue.*'
+        target_label: 'deployment'
+        replacement: 'blue'
+
+      - source_labels: ['__meta_docker_container_name']
+        regex: '.*green.*'
+        target_label: 'deployment'
+        replacement: 'green'
+
+      # 로그 스트림 경로 설정
+      - source_labels: ['__meta_docker_container_name']
+        target_label: '__path__'
+        replacement: '/var/lib/docker/containers/*/*.log'
+
+    # 파이프라인 단계: 로그 파싱 및 필터링
+    pipeline_stages:
+      # Docker JSON 로그 파싱
+      - docker: {}
+
+      # 타임스탬프 추출
+      - timestamp:
+          source: time
+          format: RFC3339Nano
+
+      # 불필요한 라벨 제거 (메모리 절약)
+      - labeldrop:
+          - filename
+          - stream
+
+      # Spring Boot 로그 레벨 추출
+      - regex:
+          expression: '^(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z)\s+(?P<level>\w+)\s+(?P<pid>\d+)\s+---\s+\[(?P<service>[\w-]+)\]\s+\[(?P<thread>[\w-\s]+)\]\s+(?P<logger>[\S]+)\s+:\s+(?P<message>.*)$'
+
+      # 로그 레벨을 라벨로 추가
+      - labels:
+          level:
+          service:
+
+      # 로그 포맷팅 (가독성 향상)
+      - output:
+          source: message
+
+  # Prometheus 로그 (선택사항)
+  - job_name: prometheus
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+        filters:
+          - name: name
+            values: [prometheus]
+
+    relabel_configs:
+      - source_labels: ['__meta_docker_container_name']
+        target_label: 'job'
+        replacement: 'prometheus'
+
+      - source_labels: ['__meta_docker_container_name']
+        target_label: '__path__'
+        replacement: '/var/lib/docker/containers/*/*.log'
+
+    pipeline_stages:
+      - docker: {}
+
+  # Grafana 로그 (선택사항)
+  - job_name: grafana
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+        filters:
+          - name: name
+            values: [grafana]
+
+    relabel_configs:
+      - source_labels: ['__meta_docker_container_name']
+        target_label: 'job'
+        replacement: 'grafana'
+
+      - source_labels: ['__meta_docker_container_name']
+        target_label: '__path__'
+        replacement: '/var/lib/docker/containers/*/*.log'
+
+    pipeline_stages:
+      - docker: {}
