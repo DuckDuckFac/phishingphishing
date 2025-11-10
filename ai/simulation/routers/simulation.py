@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException
 
 from models.schemas import StartRequest, MessageRequest
 from services.scenario import list_scenarios, load_scenario, contains_sensitive, rule_based_reply, load_bad_examples, check_inappropriate_response
-from services.session import SESSIONS
+from services.session import get_session, save_session
 from services.gms import get_client, chat_completion
 from prompt.prompt import load_prompt
 
@@ -157,7 +157,7 @@ def start(req: StartRequest):
     # {name} 같은 플레이스홀더를 실제 사용자 이름으로 치환
     opening_message = opening_lines.replace("{name}", user_profile.get("name", "고객")) if opening_lines else ""
 
-    SESSIONS[session_id] = {
+    session_data: Dict[str, Any] = {
         "scenario_id": req.scenario_id,
         "scenario": scenario,
         "user_profile": user_profile,
@@ -169,10 +169,13 @@ def start(req: StartRequest):
         "report": None,
     }
 
-    SESSIONS[session_id]["history"].append({"role": "system", "content": SESSIONS[session_id]["system_prompt"]})
-    # opening_lines를 히스토리에 assistant 메시지로 추가
+    # system / opening 메시지 history에 추가
+    session_data["history"].append({"role": "system", "content": session_data["system_prompt"]})
     if opening_message:
-        SESSIONS[session_id]["history"].append({"role": "assistant", "content": opening_message})
+        session_data["history"].append({"role": "assistant", "content": opening_message})
+
+    # Redis에 세션 저장
+    save_session(session_id, session_data)
 
     return {
         "session_id": session_id,
@@ -191,7 +194,8 @@ def message(req: MessageRequest):
     - 종료 문구 감지 시 성공 리포트 반환
     - 모델 오류/미설정 시 규칙 기반 응답 폴백
     """
-    sess = SESSIONS.get(req.session_id)
+    # Redis에서 세션 로드
+    sess = get_session(req.session_id)
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
     if sess.get("ended"):
@@ -199,14 +203,18 @@ def message(req: MessageRequest):
 
     scenario = sess["scenario"]
 
+    # 민감어 감지
     if contains_sensitive(req.user_text, scenario):
         report = scenario.get("safety_triggers", {}).get("on_detect", {}).get("report")
         if not report:
             report = scenario.get("scoring", {}).get("defaults", {}).get("blocked")
         sess["ended"] = True
         sess["report"] = report
+        # 변경된 세션 저장
+        save_session(req.session_id, sess)
         return {"content": "", "event": "END_SIMULATION", "report": report}
 
+    # 유저 발화 history에 추가
     sess["history"].append({"role": "user", "content": req.user_text})
 
     client = get_client()
@@ -257,6 +265,7 @@ def message(req: MessageRequest):
             # 파싱 실패 시 원문 문자열 사용
             pass
 
+    # 종료 문구 감지
     lower_in = req.user_text.lower()
     exit_phrases = scenario.get("end_triggers", {}).get("explicit_exit_phrases", [])
     if any(p.lower() in lower_in for p in exit_phrases):
@@ -265,14 +274,19 @@ def message(req: MessageRequest):
         sess["report"] = report
         return {"content": "", "event": "END_SIMULATION", "report": report}
 
+    # assistant 응답 history에 추가
     sess["history"].append({"role": "assistant", "content": reply_text})
+    # 변경된 세션 저장
+    save_session(req.session_id, sess)
+
     return {"content": reply_text}
 
 
 @router.get("/ai/api/v1/report/{session_id}")
 def report(session_id: str):
     """세션의 최종 리포트 및 히스토리 조회."""
-    sess = SESSIONS.get(session_id)
+    # Redis에서 세션 로드
+    sess = get_session(session_id)
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
     return {
