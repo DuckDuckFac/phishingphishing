@@ -186,6 +186,6 @@ test-artifacts:
     paths:
       - result.txt
   rules:
-    - if: '$CI_COMMIT_BRANCH == "ci/S13p31B104-101-FE-배포"'
+    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
       when: on_success
 
