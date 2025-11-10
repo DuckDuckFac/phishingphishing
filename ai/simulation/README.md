@@ -107,7 +107,12 @@ Content-Type: application/json
 }
 ```
 
-### 4. 리포트 조회
+### 4. 대화 히스토리 조회
+```
+GET /history/{session_id}
+
+
+### 5. 리포트 조회
 ```
 GET /report/{session_id}
 ```

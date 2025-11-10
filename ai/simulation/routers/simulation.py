@@ -4,7 +4,8 @@
 - GET /scenarios: 시나리오 목록
 - POST /start: 세션 생성
 - POST /message: 대화 진행(민감어/종료 트리거 처리 포함)
-- GET /report/{session_id}: 세션 리포트 조회
+- GET /history/{session_id}: 세션 대화 히스토리 조회
+- GET /report/{session_id}: 세션 최종 리포트 조회
 """
 
 import os
@@ -282,9 +283,9 @@ def message(req: MessageRequest):
     return {"content": reply_text}
 
 
-@router.get("/ai/api/v1/report/{session_id}")
-def report(session_id: str):
-    """세션의 최종 리포트 및 히스토리 조회."""
+@router.get("/ai/api/v1/history/{session_id}")
+def history(session_id: str):
+    """세션의 대화 히스토리 조회."""
     # Redis에서 세션 로드
     sess = get_session(session_id)
     if not sess:
@@ -293,9 +294,39 @@ def report(session_id: str):
         "session_id": session_id,
         "scenario_id": sess.get("scenario_id"),
         "ended": sess.get("ended", False),
-        "report": sess.get("report"),
         "turns": sess.get("history", []),
-        "tags": sess.get("tags", []),
     }
 
-
+@router.get("/ai/api/v1/report/{session_id}")
+def report(session_id: str):
+    """세션의 최종 리포트 조회."""
+    # Redis에서 세션 로드
+    sess = get_session(session_id)
+    if not sess:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    # 리포트 데이터 가져오기
+    report_data = sess.get("report")
+    if not report_data:
+        report_data = {}
+    
+    # 시나리오에서 educational_content 가져오기
+    educational_content = {}
+    scenario_id = sess.get("scenario_id")
+    if scenario_id:
+        try:
+            scenario = load_scenario(scenario_id)
+            educational_content = scenario.get("educational_content", {})
+        except FileNotFoundError:
+            # 시나리오 파일이 없어도 리포트는 반환
+            pass
+    
+    return {
+        "session_id": session_id,
+        "scenario_id": scenario_id,
+        "result": report_data.get("result"),
+        "score": report_data.get("score"),
+        "feedback": report_data.get("feedback"),
+        "educational_content": educational_content,
+        "tags": sess.get("tags", []),
+    }
