@@ -121,6 +121,144 @@ build-backend:
       when: on_success
 
 # ------------------------------
+# Build Android APK for Production
+# ------------------------------
+build-android:
+  stage: build
+  image: eclipse-temurin:17-jdk-jammy
+
+  variables:
+    ANDROID_COMPILE_SDK: "35"
+    ANDROID_BUILD_TOOLS: "35.0.0"
+    ANDROID_SDK_TOOLS: "13114758"
+
+  cache:
+    key: ${CI_PROJECT_ID}-android-sdk-${ANDROID_COMPILE_SDK}
+    paths:
+      - app/.gradle/
+      - android-sdk-root/
+      - app/app/src/main/assets/stt/whisper.cpp/
+
+  before_script:
+    - apt-get --quiet update --yes
+    - apt-get --quiet install --yes wget unzip git jq
+    - export ANDROID_HOME="${CI_PROJECT_DIR}/android-sdk-root"
+    - |
+      if [ ! -d "$ANDROID_HOME/cmdline-tools" ]; then
+        echo "Android SDK not found in cache, installing..."
+        install -d $ANDROID_HOME
+        wget --no-verbose --output-document=$ANDROID_HOME/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_SDK_TOOLS}_latest.zip
+        unzip -q -d "$ANDROID_HOME/cmdline-tools" "$ANDROID_HOME/cmdline-tools.zip"
+        mv -T "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/tools"
+        echo "Android SDK installed."
+      else
+        echo "Android SDK found in cache."
+      fi
+    - |
+      if [ ! -d "app/app/src/main/assets/stt/whisper.cpp" ]; then
+        echo "whisper.cpp not found in cache, cloning..."
+        mkdir -p app/app/src/main/assets/stt
+        git clone --branch v1.8.2 --recursive --depth 1 https://github.com/ggerganov/whisper.cpp.git app/app/src/main/assets/stt/whisper.cpp
+      else
+        echo "whisper.cpp found in cache."
+      fi
+    - export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/cmdline-tools/tools/bin
+    - sdkmanager --version
+    - yes | sdkmanager --licenses > /dev/null || true
+    - sdkmanager "platforms;android-${ANDROID_COMPILE_SDK}"
+    - sdkmanager "platform-tools"
+    - sdkmanager "build-tools;${ANDROID_BUILD_TOOLS}"
+
+  script:
+    - echo "Building Android release APK..."
+    - cd app
+    - chmod +x ./gradlew
+    - ./gradlew assembleRelease
+    - cd ..
+
+    # Extract version info from gradle
+    - |
+      VERSION_NAME=$(cd app && ./gradlew -q printVersionName | tail -n 1)
+      VERSION_CODE=$(cd app && ./gradlew -q printVersionCode | tail -n 1)
+      echo "Version Name: $VERSION_NAME"
+      echo "Version Code: $VERSION_CODE"
+
+    # Create version-info.json
+    - |
+      cat > infra/frontend/public/version-info.json <<EOF
+      {
+        "versionName": "${VERSION_NAME}",
+        "versionCode": ${VERSION_CODE},
+        "buildDate": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+        "commitSha": "${CI_COMMIT_SHA}",
+        "changelog": [
+          {
+            "type": "feature",
+            "message": "최신 버전 배포"
+          }
+        ]
+      }
+      EOF
+
+    # Copy APK to frontend public directory with versioned name
+    - |
+      APK_NAME="PhishingPhishing-v${VERSION_NAME}-${VERSION_CODE}.apk"
+      echo "APK filename: ${APK_NAME}"
+      cp app/app/build/outputs/apk/release/app-release.apk "infra/frontend/public/${APK_NAME}"
+
+      # Create symlink for latest version (app.apk always points to latest)
+      cd infra/frontend/public
+      ln -sf "${APK_NAME}" app.apk
+      cd ../../..
+
+      echo "APK files:"
+      ls -lh infra/frontend/public/*.apk
+
+  artifacts:
+    paths:
+      - infra/frontend/public/*.apk
+      - infra/frontend/public/version-info.json
+    expire_in: 30 days
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
+      when: on_success
+
+# ------------------------------
+# Deploy Frontend to Production
+# ------------------------------
+deploy-frontend:
+  stage: deploy
+  image: alpine:latest
+  dependencies:
+    - build-android
+
+  before_script:
+    - apk add --no-cache openssh-client bash coreutils rsync
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - '[[ -f /.dockerenv ]] && echo -e "Host *\n\tStrictHostKeyChecking no\n\n" > ~/.ssh/config'
+
+  script:
+    - echo "Deploying frontend to server..."
+    - |
+      # Create frontend directory on server if it doesn't exist
+      ssh ${SSH_USER}@${SSH_HOST} "mkdir -p ${DEPLOY_PATH}/infra/frontend/public"
+
+      # Sync frontend files to server
+      rsync -avz --delete \
+        infra/frontend/public/ \
+        ${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/infra/frontend/public/
+
+      echo "Frontend deployed successfully!"
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
+      when: on_success
+
+# ------------------------------
 # Deploy Backend to Production
 # ------------------------------
 deploy-backend:
@@ -177,15 +315,3 @@ deploy-backend:
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
-
-test-artifacts:
-  stage: test
-  script:
-    - echo "artifact test" > result.txt
-  artifacts:
-    paths:
-      - result.txt
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
-      when: on_success
-

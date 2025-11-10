@@ -21,6 +21,8 @@ k13b104.p.ssafy.io {
 	}
 
 	handle {
-		reverse_proxy whoami:80
+		root * /srv/frontend
+		file_server
+		try_files {path} /index.html
 	}
 }

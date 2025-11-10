@@ -10,3 +10,7 @@ dozzle/dozzle-data/
 
 # Blue-green deployment state
 deployment/active-env.txt
+
+# Frontend public files (built by CI/CD)
+frontend/public/app.apk
+frontend/public/*.apk

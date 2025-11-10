@@ -1,0 +1,12 @@
+{
+  "versionName": "1.0",
+  "versionCode": 1,
+  "buildDate": "2024-11-10T00:00:00Z",
+  "commitSha": "placeholder",
+  "changelog": [
+    {
+      "type": "feature",
+      "message": "초기 릴리즈"
+    }
+  ]
+}

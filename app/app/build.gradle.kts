@@ -163,5 +163,18 @@ dependencies {
     implementation("androidx.startup:startup-runtime:1.1.1")
 
     implementation("com.moizhassan.ffmpeg:ffmpeg-kit-16kb:6.0.0")
-    
+
+}
+
+// Tasks for CI/CD to extract version information
+tasks.register("printVersionName") {
+    doLast {
+        println(android.defaultConfig.versionName)
+    }
+}
+
+tasks.register("printVersionCode") {
+    doLast {
+        println(android.defaultConfig.versionCode)
+    }
 }

@@ -410,3 +410,9 @@ ai/stt/output/
 
 # whisper.cpp build outputs
 ai/stt/whisper.cpp/build/
+
+######################## Frontend Public ##########################
+
+# APK files (built by CI/CD)
+infra/frontend/public/app.apk
+infra/frontend/public/*.apk
