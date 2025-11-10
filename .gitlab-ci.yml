@@ -177,3 +177,15 @@ deploy-backend:
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
+
+test-artifacts:
+  stage: test
+  script:
+    - echo "artifact test" > result.txt
+  artifacts:
+    paths:
+      - result.txt
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "ci/S13p31B104-101-FE-배포"'
+      when: on_success
+
