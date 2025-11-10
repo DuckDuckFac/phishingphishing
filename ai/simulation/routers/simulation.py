@@ -134,13 +134,13 @@ def _build_system_prompt(scenario: Dict[str, Any], user_profile: Dict[str, Any])
     )
 
 
-@router.get("/scenarios")
+@router.get("/ai/api/v1/scenarios")
 def scenarios():
     """사용 가능한 시나리오 목록 반환."""
     return {"items": list_scenarios()}
 
 
-@router.post("/start")
+@router.post("/ai/api/v1/start")
 def start(req: StartRequest):
     """새 시뮬레이션 세션을 생성하고 system 프롬프트를 초기화."""
     try:
@@ -183,7 +183,7 @@ def start(req: StartRequest):
     }
 
 
-@router.post("/message")
+@router.post("/ai/api/v1/message")
 def message(req: MessageRequest):
     """단일 사용자 발화를 처리하고 모델 응답 또는 폴백 응답을 반환.
 
@@ -269,7 +269,7 @@ def message(req: MessageRequest):
     return {"content": reply_text}
 
 
-@router.get("/report/{session_id}")
+@router.get("/ai/api/v1/report/{session_id}")
 def report(session_id: str):
     """세션의 최종 리포트 및 히스토리 조회."""
     sess = SESSIONS.get(session_id)
