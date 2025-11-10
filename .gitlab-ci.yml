@@ -247,17 +247,23 @@ deploy-frontend:
     - '[[ -f /.dockerenv ]] && echo -e "Host *\n\tStrictHostKeyChecking no\n\n" > ~/.ssh/config'
 
   script:
-    - echo "Deploying frontend to server..."
+    - echo "Deploying APK and version info to server..."
     - |
       # Create frontend directory on server if it doesn't exist
       ssh ${SSH_USER}@${SSH_HOST} "mkdir -p ${DEPLOY_PATH}/infra/frontend/public"
 
-      # Sync frontend files to server
-      rsync -avz --delete \
-        infra/frontend/public/ \
+      # APK와 version-info.json만 전송 (HTML/CSS/JS는 Git으로 관리)
+      echo "Transferring APK files..."
+      rsync -avz \
+        infra/frontend/public/*.apk \
         ${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/infra/frontend/public/
 
-      echo "Frontend deployed successfully!"
+      echo "Transferring version info..."
+      rsync -avz \
+        infra/frontend/public/version-info.json \
+        ${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/infra/frontend/public/
+
+      echo "Frontend APK and version info deployed successfully!"
 
   rules:
     - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
