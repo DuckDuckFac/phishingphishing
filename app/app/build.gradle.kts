@@ -68,6 +68,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Debug 키로 서명 (테스트용)
+            // 프로덕션에서는 실제 서명 키를 사용해야 합니다
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

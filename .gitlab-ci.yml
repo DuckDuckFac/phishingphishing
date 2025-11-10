@@ -176,6 +176,11 @@ build-android:
     - ./gradlew assembleRelease
     - cd ..
 
+    # Debug: Check what files were actually created
+    - echo "Checking build outputs:"
+    - find app/app/build/outputs/apk -type f -name "*.apk" || echo "No APK files found!"
+    - ls -lah app/app/build/outputs/apk/release/ || echo "Release directory not found!"
+
     # Extract version info from gradle
     - |
       VERSION_NAME=$(cd app && ./gradlew -q printVersionName | tail -n 1)
