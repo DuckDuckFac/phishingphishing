@@ -424,3 +424,4 @@ license
 *.gitattributes
 *.onnx_data
 *.model
+*.txt
