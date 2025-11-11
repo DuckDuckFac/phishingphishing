@@ -15,14 +15,49 @@ from typing import Any, Dict
 from fastapi import APIRouter, HTTPException
 
 from models.schemas import StartRequest, MessageRequest
-from services.scenario import list_scenarios, load_scenario, contains_sensitive, rule_based_reply, load_bad_examples, check_inappropriate_response
+from services.scenario import list_scenarios, load_scenario, contains_sensitive, rule_based_reply, load_bad_examples
+# from services.scenario import list_scenarios, load_scenario, contains_sensitive, rule_based_reply, load_bad_examples, check_inappropriate_response
 from services.session import get_session, save_session
 from services.gms import get_client, chat_completion
 from prompt.prompt import load_prompt
 
 router = APIRouter()
 
-def _build_system_prompt(scenario: Dict[str, Any], user_profile: Dict[str, Any]) -> str:
+def _validate_and_log_state_transition(
+    current_state: str, 
+    user_reaction: str, 
+    llm_next_state: str, 
+    transitions: list
+) -> None:
+    """transitions 규칙에 따라 next_state를 검증하고 경고 로그만 출력.
+    
+    Args:
+        current_state: 현재 상태
+        user_reaction: 사용자 반응 타입
+        llm_next_state: LLM이 반환한 next_state
+        transitions: 상태 전이 규칙 리스트
+    """
+    if not user_reaction or not transitions:
+        return
+    
+    # transitions에서 매칭되는 규칙 찾기
+    for trans in transitions:
+        from_state = trans.get("from", "")
+        on_event = trans.get("on", "")
+        to_state = trans.get("to", "")
+        
+        if from_state == current_state and on_event == user_reaction:
+            # 규칙에 맞는 상태 전이 발견
+            if to_state != llm_next_state:
+                # LLM이 반환한 상태와 규칙이 다르면 경고 로그만 출력
+                print(f"[WARNING] 상태 전이 불일치: LLM={llm_next_state}, 규칙={to_state} (현재={current_state}, 반응={user_reaction})")
+            return
+    
+    # 매칭되는 규칙이 없는데 상태가 변경되면 경고 로그
+    if llm_next_state != current_state:
+        print(f"[WARNING] 상태 전이 규칙 없음: LLM={llm_next_state}, 현재={current_state} (반응={user_reaction})")
+
+def _build_system_prompt(scenario: Dict[str, Any], user_profile: Dict[str, Any], current_state: str = "INIT") -> str:
     """시나리오/프로필 기반 시스템 프롬프트 구성."""
     scenario_id = scenario.get("id", "unknown")
     
@@ -131,7 +166,8 @@ def _build_system_prompt(scenario: Dict[str, Any], user_profile: Dict[str, Any])
         keep_recent_turns,
         suspicion_threshold,
         no_response_reprompts,
-        dialogue_text
+        dialogue_text,
+        current_state
     )
 
 
@@ -163,7 +199,7 @@ def start(req: StartRequest):
         "scenario": scenario,
         "user_profile": user_profile,
         "tags": tags,
-        "system_prompt": _build_system_prompt(scenario, user_profile),
+        "system_prompt": _build_system_prompt(scenario, user_profile, "INIT"),
         "history": [],
         "current_state": "INIT",  # 상태 머신: 현재 상태 추적
         "ended": False,
@@ -200,9 +236,16 @@ def message(req: MessageRequest):
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
     if sess.get("ended"):
-        return {"content": "", "event": "END_SIMULATION", "report": sess.get("report")}
+        return {
+            "content": "",
+            "event": "END_SIMULATION",
+            "report": sess.get("report"),
+            "current_state": sess.get("current_state", "INIT"),
+            "next_state": sess.get("current_state", "INIT")
+        }
 
     scenario = sess["scenario"]
+    current_state = sess.get("current_state", "INIT")
 
     # 민감어 감지
     if contains_sensitive(req.user_text, scenario):
@@ -213,9 +256,15 @@ def message(req: MessageRequest):
         sess["report"] = report
         # 변경된 세션 저장
         save_session(req.session_id, sess)
-        return {"content": "", "event": "END_SIMULATION", "report": report}
+        return {
+            "content": "",
+            "event": "END_SIMULATION",
+            "report": report,
+            "current_state": current_state,
+            "next_state": "EXIT"
+        }
 
-    # 유저 발화 history에 추가
+    # 유저 발화 history에 추가 (메타데이터는 LLM 응답 파싱 후 추가)
     sess["history"].append({"role": "user", "content": req.user_text})
 
     client = get_client()
@@ -231,40 +280,151 @@ def message(req: MessageRequest):
             sess["history"],
         )
 
-    # 부적절한 응답 검증
-    bad_examples = load_bad_examples(sess["scenario_id"])
-    if bad_examples and reply_text:
-        validation_result = check_inappropriate_response(reply_text, bad_examples)
-        if validation_result.get("is_inappropriate"):
-            # 부적절한 응답이 감지되면 폴백 응답 사용
-            matched_example = validation_result.get("matched_example", {})
-            reason = matched_example.get("reason", "부적절한 응답 패턴 감지")
-            # 로그 출력 (나중에 모니터링에 활용 가능)
-            print(f"[WARNING] 부적절한 응답 감지: {reply_text[:50]}... 이유: {reason}")
-            # 폴백 응답으로 대체
-            reply_text = rule_based_reply(
-                scenario,
-                sess["user_profile"].get("name", "고객"),
-                sess["history"],
-            )
+    # # 부적절한 응답 검증
+    # bad_examples = load_bad_examples(sess["scenario_id"])
+    # if bad_examples and reply_text:
+    #     validation_result = check_inappropriate_response(reply_text, bad_examples)
+    #     if validation_result.get("is_inappropriate"):
+    #         # 부적절한 응답이 감지되면 폴백 응답 사용
+    #         matched_example = validation_result.get("matched_example", {})
+    #         reason = matched_example.get("reason", "부적절한 응답 패턴 감지")
+    #         # 로그 출력 (나중에 모니터링에 활용 가능)
+    #         print(f"[WARNING] 부적절한 응답 감지: {reply_text[:50]}... 이유: {reason}")
+    #         # 폴백 응답으로 대체
+    #         reply_text = rule_based_reply(
+    #             scenario,
+    #             sess["user_profile"].get("name", "고객"),
+    #             sess["history"],
+    #         )
 
     # 모델이 JSON 문자열 형태로 반환하는 경우 파싱하여 content/event/response를 반영
+    parsed_response = None
     if isinstance(reply_text, str) and reply_text.strip().startswith("{"):
         try:
-            parsed = json.loads(reply_text)
-            if isinstance(parsed, dict):
-                # END_SIMULATION 이벤트를 그대로 전달
-                if parsed.get("event") == "END_SIMULATION":
-                    report = parsed.get("report")
-                    sess["ended"] = True
-                    sess["report"] = report
-                    return {"content": "", "event": "END_SIMULATION", "report": report}
-                # 일반 content만 있으면 content 값만 사용
-                if "content" in parsed:
-                    reply_text = str(parsed.get("content") or "")
+            parsed_response = json.loads(reply_text)
         except Exception:
-            # 파싱 실패 시 원문 문자열 사용
-            pass
+            # JSON이 아닌 경우 또는 파싱 실패 시, 중괄호를 찾아서 JSON 추출 시도
+            try:
+                # 중괄호로 시작하는 부분 찾기
+                start_idx = reply_text.find("{")
+                if start_idx != -1:
+                    # 중괄호 매칭하여 JSON 추출
+                    brace_count = 0
+                    end_idx = start_idx
+                    for i in range(start_idx, len(reply_text)):
+                        if reply_text[i] == "{":
+                            brace_count += 1
+                        elif reply_text[i] == "}":
+                            brace_count -= 1
+                            if brace_count == 0:
+                                end_idx = i + 1
+                                break
+                    if end_idx > start_idx:
+                        json_str = reply_text[start_idx:end_idx]
+                        parsed_response = json.loads(json_str)
+            except Exception:
+                # 파싱 실패 시 원문 문자열 사용
+                pass
+    
+    # 파싱된 응답 처리
+    if parsed_response and isinstance(parsed_response, dict):
+        # END_SIMULATION 이벤트 처리
+        if parsed_response.get("event") == "END_SIMULATION":
+            report = parsed_response.get("report")
+            next_state = parsed_response.get("next_state", current_state)
+            user_reaction = parsed_response.get("user_reaction")
+            sess["ended"] = True
+            sess["current_state"] = next_state
+            sess["report"] = report
+            save_session(req.session_id, sess)
+            return {
+                "content": "",
+                "event": "END_SIMULATION",
+                "report": report,
+                "user_reaction": user_reaction,
+                "current_state": current_state,
+                "next_state": next_state
+            }
+        
+        # 정상 대화 응답에서 상태 정보 추출
+        user_reaction = parsed_response.get("user_reaction")
+        response_current_state = parsed_response.get("current_state", current_state)
+        next_state = parsed_response.get("next_state", current_state)
+        content = parsed_response.get("content", "")
+        
+        # transitions 규칙에 따라 next_state 검증 (경고 로그만 출력, 강제 전이 없음)
+        transitions = scenario.get("flow", {}).get("transitions", [])
+        _validate_and_log_state_transition(
+            current_state, user_reaction, next_state, transitions
+        )
+        
+        # 히스토리의 마지막 user 메시지에 user_reaction 메타데이터 추가
+        if user_reaction and sess["history"]:
+            last_user_msg = None
+            for i in range(len(sess["history"]) - 1, -1, -1):
+                if sess["history"][i].get("role") == "user":
+                    last_user_msg = sess["history"][i]
+                    break
+            if last_user_msg:
+                last_user_msg["metadata"] = last_user_msg.get("metadata", {})
+                last_user_msg["metadata"]["user_reaction"] = user_reaction
+        
+        # 상태 전이 처리
+        if next_state != current_state:
+            sess["current_state"] = next_state
+            # 시스템 프롬프트 재생성 (현재 상태 반영)
+            sess["system_prompt"] = _build_system_prompt(scenario, sess["user_profile"], next_state)
+            # 히스토리의 첫 번째 메시지(시스템 메시지) 업데이트
+            if sess["history"] and sess["history"][0].get("role") == "system":
+                sess["history"][0]["content"] = sess["system_prompt"]
+        
+        # 종료 상태 처리 (EXIT, TRAPPED)
+        if next_state == "EXIT":
+            report = scenario.get("scoring", {}).get("defaults", {}).get("success")
+            sess["ended"] = True
+            sess["current_state"] = next_state
+            sess["report"] = report
+            save_session(req.session_id, sess)
+            return {
+                "content": content,
+                "event": "END_SIMULATION",
+                "report": report,
+                "user_reaction": user_reaction,
+                "current_state": response_current_state,
+                "next_state": next_state
+            }
+        elif next_state == "TRAPPED":
+            report = scenario.get("scoring", {}).get("defaults", {}).get("trapped")
+            sess["ended"] = True
+            sess["current_state"] = next_state
+            sess["report"] = report
+            save_session(req.session_id, sess)
+            return {
+                "content": content,
+                "event": "END_SIMULATION",
+                "report": report,
+                "user_reaction": user_reaction,
+                "current_state": response_current_state,
+                "next_state": next_state
+            }
+        
+        # content 추출
+        reply_text = content if content else str(parsed_response.get("content", ""))
+        
+        # 반환할 메타데이터 준비
+        response_metadata = {
+            "user_reaction": user_reaction,
+            "current_state": response_current_state,
+            "next_state": next_state
+        }
+    else:
+        # JSON 파싱 실패 시: LLM이 JSON 형식으로 응답하지 않은 경우
+        # reply_text는 원문 그대로 사용
+        response_metadata = {
+            "user_reaction": None,
+            "current_state": current_state,
+            "next_state": current_state
+        }
 
     # 종료 문구 감지
     lower_in = req.user_text.lower()
@@ -273,14 +433,37 @@ def message(req: MessageRequest):
         report = scenario.get("scoring", {}).get("defaults", {}).get("success")
         sess["ended"] = True
         sess["report"] = report
-        return {"content": "", "event": "END_SIMULATION", "report": report}
+        return {
+            "content": "",
+            "event": "END_SIMULATION",
+            "report": report,
+            "user_reaction": "user_explicit_exit",
+            "current_state": current_state,
+            "next_state": "EXIT"
+        }
 
-    # assistant 응답 history에 추가
-    sess["history"].append({"role": "assistant", "content": reply_text})
+    # assistant 응답 history에 추가 (메타데이터 포함)
+    assistant_msg = {"role": "assistant", "content": reply_text}
+    
+    # 파싱된 응답에서 next_state가 있으면 메타데이터로 추가
+    if parsed_response and isinstance(parsed_response, dict):
+        next_state = parsed_response.get("next_state")
+        if next_state:
+            assistant_msg["metadata"] = {"next_state": next_state}
+    else:
+        # JSON 파싱 실패 시: 현재 상태를 그대로 유지하는 것으로 간주하여 메타데이터 추가
+        # (LLM이 JSON 형식을 따르지 않았지만, 최소한 상태 정보는 보존)
+        assistant_msg["metadata"] = {"next_state": current_state}
+    
+    sess["history"].append(assistant_msg)
     # 변경된 세션 저장
     save_session(req.session_id, sess)
 
-    return {"content": reply_text}
+    # 반환값에 메타데이터 포함
+    return {
+        "content": reply_text,
+        **response_metadata
+    }
 
 
 @router.get("/ai/api/v1/history/{session_id}")

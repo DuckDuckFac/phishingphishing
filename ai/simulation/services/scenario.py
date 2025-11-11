@@ -108,49 +108,49 @@ def load_bad_examples(scenario_id: str) -> List[Dict[str, str]]:
         return []
 
 
-def check_inappropriate_response(response_text: str, bad_examples: List[Dict[str, str]], threshold: float = 0.7) -> Dict[str, Any]:
-    """응답이 부적절한 예시와 유사한지 검사.
+# def check_inappropriate_response(response_text: str, bad_examples: List[Dict[str, str]], threshold: float = 0.7) -> Dict[str, Any]:
+#     """응답이 부적절한 예시와 유사한지 검사.
     
-    Args:
-        response_text: 검사할 응답 텍스트
-        bad_examples: 부적절한 예시 리스트
-        threshold: 유사도 임계값 (0.0 ~ 1.0)
+#     Args:
+#         response_text: 검사할 응답 텍스트
+#         bad_examples: 부적절한 예시 리스트
+#         threshold: 유사도 임계값 (0.0 ~ 1.0)
     
-    Returns:
-        {"is_inappropriate": bool, "matched_example": dict or None, "similarity": float}
-    """
-    if not bad_examples or not response_text:
-        return {"is_inappropriate": False, "matched_example": None, "similarity": 0.0}
+#     Returns:
+#         {"is_inappropriate": bool, "matched_example": dict or None, "similarity": float}
+#     """
+#     if not bad_examples or not response_text:
+#         return {"is_inappropriate": False, "matched_example": None, "similarity": 0.0}
     
-    response_lower = response_text.lower().strip()
+#     response_lower = response_text.lower().strip()
     
-    for bad_example in bad_examples:
-        bad_content = bad_example.get("content", "").lower().strip()
-        if not bad_content:
-            continue
+#     for bad_example in bad_examples:
+#         bad_content = bad_example.get("content", "").lower().strip()
+#         if not bad_content:
+#             continue
         
-        # 간단한 유사도 체크: 공통 단어 비율
-        response_words = set(response_lower.split())
-        bad_words = set(bad_content.split())
+#         # 간단한 유사도 체크: 공통 단어 비율
+#         response_words = set(response_lower.split())
+#         bad_words = set(bad_content.split())
         
-        if not bad_words:
-            continue
+#         if not bad_words:
+#             continue
         
-        # 공통 단어 비율 계산
-        common_words = response_words & bad_words
-        similarity = len(common_words) / len(bad_words) if bad_words else 0.0
+#         # 공통 단어 비율 계산
+#         common_words = response_words & bad_words
+#         similarity = len(common_words) / len(bad_words) if bad_words else 0.0
         
-        # 부분 문자열 일치도 체크
-        if bad_content in response_lower or response_lower in bad_content:
-            similarity = max(similarity, 0.8)
+#         # 부분 문자열 일치도 체크
+#         if bad_content in response_lower or response_lower in bad_content:
+#             similarity = max(similarity, 0.8)
         
-        if similarity >= threshold:
-            return {
-                "is_inappropriate": True,
-                "matched_example": bad_example,
-                "similarity": similarity
-            }
+#         if similarity >= threshold:
+#             return {
+#                 "is_inappropriate": True,
+#                 "matched_example": bad_example,
+#                 "similarity": similarity
+#             }
     
-    return {"is_inappropriate": False, "matched_example": None, "similarity": 0.0}
+#     return {"is_inappropriate": False, "matched_example": None, "similarity": 0.0}
 
 

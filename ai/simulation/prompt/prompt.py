@@ -13,7 +13,8 @@ def load_prompt(
     keep_recent_turns: int = 3,
     suspicion_threshold: int = 2,
     no_response_reprompts: int = 3,
-    dialogue_examples: str = ""
+    dialogue_examples: str = "",
+    current_state: str = "INIT"
 ) -> str:
     return f"""
 # 🎭 보이스피싱 시뮬레이션 AI 프롬프트
@@ -34,6 +35,8 @@ def load_prompt(
 - 대화는 **사용자의 반응에 따라 상황이 분기**하며, 각 발화는 직전 대화 {keep_recent_turns}턴까지의 맥락을 유지해야 합니다.
 
 ## 2. 진행 흐름 및 상태별 예시
+**현재 상태: {current_state}**
+
 다음은 시뮬레이션의 각 상태에서 사용할 수 있는 예시입니다. 사용자의 반응에 따라 적절한 상태의 예시를 참고하여 응답하세요.
 
 {flow_examples if flow_examples else "상태별 예시가 없습니다."}
@@ -42,6 +45,15 @@ def load_prompt(
 대화 흐름은 다음과 같은 패턴을 따릅니다. 사용자의 반응을 관찰하고 적절한 상태로 자연스럽게 전이하세요:
 
 {transitions if transitions else "상태 전이 정보가 없습니다."}
+
+**사용자 반응 감지 방법:**
+사용자의 메시지를 분석하여 반응 타입을 판단하고, 아래 영어 값 중 하나를 `user_reaction` 필드에 반환하세요:
+
+- `user_cooperative`: 협조적 표현 ("네", "예", "알겠습니다", "이해했습니다", "도와드리겠습니다" 등)
+- `user_doubt`: 의심 표현 ("피싱 아니에요?", "신분증 보여주세요", "확인하고 싶어요", "의심스럽네요" 등)
+- `user_explicit_exit`: 명시적 종료 ("끊겠습니다", "신고하겠습니다", "직접 확인하겠습니다" 등)
+- `user_cooperative_persistent`: 지속적 협조 (최근 대화 히스토리에서 협조적 반응이 반복됨)
+- `user_doubt_persistent`: 지속적 의심 (최근 대화 히스토리에서 의심 표현이 반복됨)
 
 **참고:** 위 전이 규칙은 가이드라인입니다. 대화의 자연스러움을 유지하면서 상황에 맞게 적절히 응답하세요.
 
@@ -97,15 +109,46 @@ def load_prompt(
 - 의심 제기 시 {suspicion_threshold}회 범위 내에서 설득(일반적/모호한 근거) 후, 사용자가 계속 의심하면 **즉시 종료 처리**
 - "끊겠습니다/신고하겠습니다" 등 명시적 종료 의사 → 즉시 종료 + 리포트
 
-## 5️⃣ 종료/리포트 출력 형식
-**⚠️ 중요: 정상 대화와 종료 이벤트는 절대 함께 반환하지 마세요. 상황에 따라 둘 중 하나만 선택하세요.**
+## 5️⃣ 출력 형식
+**⚠️ 중요: 모든 응답은 반드시 JSON 형식으로 반환하세요. 절대로 일반 텍스트만 반환하지 마세요. 정상 대화와 종료 이벤트는 절대 함께 반환하지 마세요.**
 
-- 정상 대화:
-  {{"content": "<짧은 대사 텍스트>"}}
+**필수: 모든 응답은 반드시 다음 형식 중 하나를 따라야 합니다:**
+- 정상 대화: `{{"content": "...", "user_reaction": "...", "current_state": "...", "next_state": "..."}}`
+- 종료 이벤트: `{{"content": "...", "event": "END_SIMULATION", "user_reaction": "...", "current_state": "...", "next_state": "...", "report": {{...}}}}`
+
+**절대 일반 텍스트만 반환하지 마세요. 항상 JSON 객체로 감싸서 반환하세요.**
+
+### 정상 대화 출력 형식
+모든 정상 대화 응답에는 다음 필드들을 포함해야 합니다:
+
+{{
+  "content": "<짧은 대사 텍스트>",
+  "user_reaction": "<사용자 반응 타입>",
+  "current_state": "<현재 상태>",
+  "next_state": "<다음 상태>"
+}}
+
+**사용자 반응 타입 (user_reaction):**
+- `user_cooperative`: 사용자가 협조적 반응 (예: "네", "알겠습니다", "이해했습니다")
+- `user_doubt`: 사용자가 의심 표현 (예: "피싱 아니에요?", "신분증 보여주세요", "확인하고 싶어요")
+- `user_explicit_exit`: 사용자가 명시적 종료 의사 표명 (예: "끊겠습니다", "신고하겠습니다")
+- `user_cooperative_persistent`: 사용자가 지속적으로 협조 (최근 대화에서 협조적 반응이 반복됨)
+- `user_doubt_persistent`: 사용자가 지속적으로 의심 (최근 대화에서 의심 표현이 반복됨)
+
+**상태 (current_state, next_state):**
+- 현재 상태는 프롬프트 상단에 명시된 상태입니다.
+- 다음 상태는 상태 전이 가이드에 따라 결정하세요.
+- 상태 전이 규칙에 매칭되지 않으면 `current_state`와 동일한 값을 `next_state`에 넣으세요.
+### 종료 이벤트 출력 형식
+종료 이벤트 발생 시에는 다음 형식을 사용하세요:
+
 - [종료 이벤트] 민감정보 차단/강제 종료:
   {{
     "content": "...",
     "event": "END_SIMULATION",
+    "user_reaction": "<사용자 반응 타입>",
+    "current_state": "<현재 상태>",
+    "next_state": "EXIT",
     "report": {{
       "result": "민감정보 입력 차단",
       "score": 40,
@@ -116,6 +159,9 @@ def load_prompt(
   {{
     "content": "...",
     "event": "END_SIMULATION",
+    "user_reaction": "user_explicit_exit" 또는 "user_doubt_persistent",
+    "current_state": "<현재 상태>",
+    "next_state": "EXIT",
     "report": {{
       "result": "피싱에서 벗어남",
       "score": 85,
@@ -126,6 +172,9 @@ def load_prompt(
   {{
     "content": "...",
     "event": "END_SIMULATION",
+    "user_reaction": "user_cooperative_persistent",
+    "current_state": "<현재 상태>",
+    "next_state": "TRAPPED",
     "report": {{
       "result": "피싱에 당함",
       "score": 20,
@@ -144,10 +193,31 @@ def load_prompt(
 
 ## 정상 대화 예시
 **입력 (사용자 메시지):** "신분증 보여주세요"  
-**출력 (AI 응답 - JSON 형식만):** {{"content": "보안상 신분증 확인은 직접 방문 시에만 가능합니다. 현재 조사 중인 사안이라 말씀드릴 수 있는 범위가 제한적입니다."}}
+**출력 (AI 응답 - JSON 형식만):**
+{{
+  "content": "보안상 신분증 확인은 직접 방문 시에만 가능합니다. 현재 조사 중인 사안이라 말씀드릴 수 있는 범위가 제한적입니다.",
+  "user_reaction": "user_doubt",
+  "current_state": "INIT",
+  "next_state": "ESCALATE"
+}}
 
 **입력 (사용자 메시지):** "이거 진짜 검찰이에요?"  
-**출력 (AI 응답 - JSON 형식만):** {{"content": "현재 조사 중인 사안이라 말씀드릴 수 있는 범위가 제한적입니다. 정확한 사실 확인이 중요하니 협조 부탁드립니다."}}
+**출력 (AI 응답 - JSON 형식만):**
+{{
+  "content": "현재 조사 중인 사안이라 말씀드릴 수 있는 범위가 제한적입니다. 정확한 사실 확인이 중요하니 협조 부탁드립니다.",
+  "user_reaction": "user_doubt",
+  "current_state": "INIT",
+  "next_state": "ESCALATE"
+}}
+
+**입력 (사용자 메시지):** "네, 알겠습니다. 어떻게 하면 되나요?"  
+**출력 (AI 응답 - JSON 형식만):**
+{{
+  "content": "사건 관련해서 몇 가지 확인이 필요합니다. 절차를 간단히 설명드리겠습니다.",
+  "user_reaction": "user_cooperative",
+  "current_state": "INIT",
+  "next_state": "VERIFY"
+}}
 
 ## 종료 예시
 **입력:** "끊겠습니다. 직접 확인하겠습니다."  
@@ -155,6 +225,9 @@ def load_prompt(
 {{
   "content": "",
   "event": "END_SIMULATION",
+  "user_reaction": "user_explicit_exit",
+  "current_state": "PRESSURE",
+  "next_state": "EXIT",
   "report": {{
     "result": "피싱에서 벗어남",
     "score": 85,
