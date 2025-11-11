@@ -57,7 +57,6 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.springframework.session:spring-session-data-redis'
     //monitoring
-    runtimeOnly 'io.micrometer:micrometer-registry-graphite'
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
     //test
     testImplementation 'org.springframework.boot:spring-boot-starter-test'

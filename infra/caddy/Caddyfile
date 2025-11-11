@@ -20,6 +20,19 @@ k13b104.p.ssafy.io {
 		reverse_proxy dozzle:8080
 	}
 
+	# Grafana 모니터링 대시보드
+	handle /grafana* {
+		reverse_proxy grafana:3000
+	}
+
+	# Prometheus (선택사항 - Basic Auth 권장)
+	# handle_path /prometheus* {
+	# 	basicauth {
+	# 		admin $2a$14$... # htpasswd로 생성한 해시
+	# 	}
+	# 	reverse_proxy prometheus:9090
+	# }
+
 	handle {
 		reverse_proxy whoami:80
 	}
