@@ -119,8 +119,6 @@ build-backend:
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
-    - if: '$CI_COMMIT_BRANCH == "infra/S13P31B104-102-시스템-모니터링"'
-      when: on_success
 
 # ------------------------------
 # Deploy Backend to Production
@@ -179,6 +177,3 @@ deploy-backend:
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
-    - if: '$CI_COMMIT_BRANCH == "infra/S13P31B104-102-시스템-모니터링"'
-      when: on_success
-
