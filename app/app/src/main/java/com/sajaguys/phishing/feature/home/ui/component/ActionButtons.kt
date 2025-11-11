@@ -45,7 +45,7 @@ fun ActionButtons(
         
         ActionButton(
             icon = Icons.Default.Warning,
-            label = "피해 사례",
+            label = "주요 사기 유형",
             backgroundColor = Color.White,
             iconColor = Color(0xFF2196F3),
             onClick = onCaseHistoryClick

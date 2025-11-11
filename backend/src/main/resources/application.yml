@@ -74,6 +74,18 @@ mobile:
 backend:
   base-url: ${BACKEND_BASE_URL}
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus,metrics,info
   endpoint:
     health:
       show-details: always
+    prometheus:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      application: ${spring.application.name}
