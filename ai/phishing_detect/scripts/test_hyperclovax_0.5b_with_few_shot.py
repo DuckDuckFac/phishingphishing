@@ -3,15 +3,29 @@ from transformers import AutoTokenizer, AutoConfig
 import numpy as np
 import time
 
-# 전역 변수로 tokenizer 선언 (build_chat_prompt 함수에서 사용하기 위함)
+# 전역 변수로 tokenizer 선언
 tokenizer = None
 
-# 채팅 기반 프롬프트 템플릿
+# 개선된 채팅 기반 프롬프트 템플릿
 def build_chat_prompt(phishing_text):
     chat = [
         {
             "role": "system",
-            "content": "당신은 보이스 피싱 탐지 AI 전문가입니다. 피싱으로 의심되면 '피싱 확률'과 '판단 이유'를 생성하세요."
+            "content": (
+                "당신은 피싱과 정상 메시지를 정확하게 분류하는 AI 전문가입니다. "
+                "아래 특징과 예시를 참고하여, 피싱의 특징이 명확할 때만 '피싱'으로 판단하고, 그렇지 않으면 '정상'으로 분류하세요.\n\n"
+                "### 피싱 메시지 특징:\n"
+                "- 기관 사칭 (검찰, 경찰, 은행, 국세청 등)\n"
+                "- 심리적 압박 (계좌 정지, 해킹, 미납, 법적 조치 등)\n"
+                "- 개인정보/금융정보 요구 또는 출처 불분명한 링크/앱 설치 유도\n\n"
+                "### 정상 메시지 특징:\n"
+                "- 일상적인 알림 (택배, 예약, 공지 등)\n"
+                "- 금전 또는 민감한 개인정보를 직접적으로 요구하지 않음\n\n"
+                "### 예시:\n"
+                "- 입력: '[긴급] 경찰청입니다. 개인정보 유출 사고가 발생했으니 즉시 여기를 클릭해 확인하세요.' -> 출력: 피싱 확률: 95%. 경찰청을 사칭하고 심리적 압박을 가하며 출처 불명의 링크 클릭을 유도하고 있습니다.\n"
+                "- 입력: '주문하신 택배가 오늘 오후 3시~5시 사이에 방문 예정입니다.' -> 출력: 피싱 확률: 5%. 일상적인 택배 배송 알림으로, 금전이나 개인정보를 요구하지 않아 정상 메시지입니다.\n\n"
+                "이제 주어진 문장을 분석하고 '피싱 확률: [0-100]%' 형식으로 답변하세요."
+            )
         },
         {
             "role": "user",
@@ -22,11 +36,10 @@ def build_chat_prompt(phishing_text):
     prompt = tokenizer.apply_chat_template(chat, tokenize=False, add_generation_prompt=True)
     return prompt
 
-def detect_phishing_onnx(session, config, input_text, max_new_tokens=100):
+def detect_phishing_onnx(session, config, input_text, max_new_tokens=100, repetition_penalty=1.2):
     prompt = build_chat_prompt(input_text)
     inputs = tokenizer(prompt, return_tensors="np")
 
-    # 초기 입력값
     input_ids = inputs["input_ids"].astype(np.int64)
     attention_mask = inputs["attention_mask"].astype(np.int64)
     
@@ -39,16 +52,14 @@ def detect_phishing_onnx(session, config, input_text, max_new_tokens=100):
     start_time = time.time()
 
     for step in range(max_new_tokens):
-        current_input_ids = input_ids if step == 0 else next_token_id
+        current_input_ids = total_generated_ids if step == 0 else next_token_id
         
-        # position_ids 계산
         if step == 0:
             position_ids = np.arange(current_input_ids.shape[1], dtype=np.int64).reshape(1, -1)
         else:
             previous_seq_len = total_generated_ids.shape[1] - 1
             position_ids = np.array([[previous_seq_len]], dtype=np.int64)
 
-        # ONNX 입력 딕셔너리 구성
         onnx_inputs = {
             "input_ids": current_input_ids,
             "attention_mask": attention_mask,
@@ -71,6 +82,16 @@ def detect_phishing_onnx(session, config, input_text, max_new_tokens=100):
         logits = outputs[0]
         
         next_token_logits = logits[:, -1, :]
+
+        # --- Repetition Penalty 적용 ---
+        if step > 0:
+            for token_id in np.unique(total_generated_ids):
+                # 생성된 토큰에 페널티 적용
+                if next_token_logits[0, token_id] > 0:
+                    next_token_logits[0, token_id] /= repetition_penalty
+                else:
+                    next_token_logits[0, token_id] *= repetition_penalty
+
         next_token_id = np.argmax(next_token_logits, axis=-1).reshape(-1, 1)
 
         total_generated_ids = np.concatenate([total_generated_ids, next_token_id], axis=1)
@@ -86,8 +107,8 @@ def detect_phishing_onnx(session, config, input_text, max_new_tokens=100):
     
     full_text = tokenizer.batch_decode(total_generated_ids, skip_special_tokens=True)[0]
     
-    # 프롬프트 부분을 제외하고 실제 생성된 답변만 추출
-    result_text = full_text.split(prompt.replace("<|im_start|>", "").replace("<|im_end|>", "").strip())[-1].strip()
+    # 생성된 답변만 추출
+    result_text = full_text.split("assistant")[-1].strip()
 
     print(f"[{input_text}] ->\n✅ 모델 결과: {result_text} (소요 시간: {end_time - start_time:.2f}초)\n")
     return result_text
@@ -102,8 +123,8 @@ def main():
     model_name = "naver-hyperclovax/HyperCLOVAX-SEED-Text-Instruct-0.5B"
     tokenizer = AutoTokenizer.from_pretrained(model_name)
     config = AutoConfig.from_pretrained(model_name)
-
-    # 테스트 케이스 리스트
+    
+    # (이전과 동일한 테스트 케이스 리스트)
     test_cases = [
         # 피싱 30개
         "고객님, 신한은행입니다. 계좌에서 이상 거래 감지. 본인 확인이 필요합니다.", "서울중앙지검입니다. 대포통장이 적발되었습니다. 앱을 설치하세요.",
@@ -135,7 +156,6 @@ def main():
         "이벤트 당첨 축하 메시지입니다.", "온라인 강의 출석 체크 완료되었습니다."
     ]
 
-    # 각 테스트 케이스에 대해 피싱 탐지 수행
     for i, text in enumerate(test_cases):
         print(f"--- 테스트 {i+1}/{len(test_cases)} ---")
         detect_phishing_onnx(session, config, text, max_new_tokens=100)
