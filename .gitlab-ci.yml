@@ -14,17 +14,26 @@ backend-build-test:
 
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+    CACHE_IMAGE: ${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:cache
 
   script:
     - echo "Running build test for merge request..."
+    - echo "Configuring Docker credentials for cache registry..."
+    - mkdir -p ~/.docker
+    - AUTH=$(echo -n "${DOCKER_REGISTRY_USER}:${DOCKER_REGISTRY_PASSWORD}" | base64)
+    - echo "{\"auths\":{\"$DOCKER_REGISTRY_URL\":{\"auth\":\"$AUTH\"}}}" > ~/.docker/config.json
     - |
       buildctl-daemonless.sh build \
         --frontend dockerfile.v0 \
         --local context=./backend \
         --local dockerfile=./backend \
-        --output type=local,dest=./build-output
+        --output type=local,dest=./build-output \
+        --export-cache type=registry,ref=${CACHE_IMAGE},mode=max \
+        --import-cache type=registry,ref=${CACHE_IMAGE}
 
   rules:
+    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-103-캐싱으로-빌드속도-개선"'
+      when: on_success
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS =~ /BE/'
       when: on_success
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS == ""'
@@ -42,11 +51,15 @@ android-build-test:
     ANDROID_COMPILE_SDK: "35"
     ANDROID_BUILD_TOOLS: "35.0.0"
     ANDROID_SDK_TOOLS: "13114758"
+    # Set Gradle home to project directory for caching
+    GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+    # Prevent GitLab from deleting cached directories during git clean
+    GIT_CLEAN_FLAGS: -ffdx -e android-sdk-root/ -e .gradle/ -e app/app/src/main/assets/stt/
 
   cache:
     key: ${CI_PROJECT_ID}-android-sdk-${ANDROID_COMPILE_SDK}
     paths:
-      - app/.gradle/
+      - .gradle/
       - android-sdk-root/
       - app/app/src/main/assets/stt/whisper.cpp/
 
@@ -87,6 +100,8 @@ android-build-test:
     - ./gradlew assembleDebug
 
   rules:
+    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-103-캐싱으로-빌드속도-개선"'
+      when: on_success
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS =~ /FE/'
       when: on_success
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS == ""'
@@ -103,18 +118,21 @@ build-backend:
     entrypoint: [""]
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+    CACHE_IMAGE: ${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:cache
   script:
     - echo "Configuring Docker credentials for custom registry..."
     - mkdir -p ~/.docker
     - AUTH=$(echo -n "${DOCKER_REGISTRY_USER}:${DOCKER_REGISTRY_PASSWORD}" | base64)
     - echo "{\"auths\":{\"$DOCKER_REGISTRY_URL\":{\"auth\":\"$AUTH\"}}}" > ~/.docker/config.json
-    - echo "Building and pushing backend image..."
+    - echo "Building and pushing backend image with cache..."
     - |
       buildctl-daemonless.sh build \
         --frontend dockerfile.v0 \
         --local context=./backend \
         --local dockerfile=./backend \
-        --output type=image,name=${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA},push=true
+        --output type=image,name=${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA},push=true \
+        --export-cache type=registry,ref=${CACHE_IMAGE},mode=max \
+        --import-cache type=registry,ref=${CACHE_IMAGE}
 
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
