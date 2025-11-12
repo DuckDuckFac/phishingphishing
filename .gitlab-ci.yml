@@ -242,6 +242,8 @@ build-android:
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
+    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
+      when: on_success
 
 # ------------------------------
 # Deploy Frontend to Production
@@ -293,6 +295,8 @@ deploy-frontend:
 
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success
+    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
       when: on_success
 
 # ------------------------------
