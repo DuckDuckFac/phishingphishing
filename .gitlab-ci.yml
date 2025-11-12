@@ -186,10 +186,10 @@ build-android:
     - find app/app/build/outputs/apk -type f -name "*.apk" || echo "No APK files found!"
     - ls -lah app/app/build/outputs/apk/release/ || echo "Release directory not found!"
 
-    # Extract version info from gradle
+    # Extract version info from gradle (disable configuration cache for these tasks)
     - |
-      VERSION_NAME=$(cd app && ./gradlew -q printVersionName | tail -n 1)
-      VERSION_CODE=$(cd app && ./gradlew -q printVersionCode | tail -n 1)
+      VERSION_NAME=$(cd app && ./gradlew -q printVersionName --no-configuration-cache | tail -n 1)
+      VERSION_CODE=$(cd app && ./gradlew -q printVersionCode --no-configuration-cache | tail -n 1)
       echo "Version Name: $VERSION_NAME"
       echo "Version Code: $VERSION_CODE"
 
