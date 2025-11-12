@@ -15,11 +15,13 @@ from typing import Any, Dict
 from fastapi import APIRouter, HTTPException
 
 from models.schemas import StartRequest, MessageRequest
-from services.scenario import list_scenarios, load_scenario, contains_sensitive, rule_based_reply, load_bad_examples
-# from services.scenario import list_scenarios, load_scenario, contains_sensitive, rule_based_reply, load_bad_examples, check_inappropriate_response
+from services.scenario import list_scenarios, load_scenario, rule_based_reply, load_bad_examples, find_pending_checkpoint, choose_required_line
+# from services.scenario import list_scenarios, load_scenario, contains_sensitive, rule_based_reply, load_bad_examples, find_pending_checkpoint, choose_required_line
+# from services.scenario import list_scenarios, load_scenario, contains_sensitive, rule_based_reply, load_bad_examples, check_inappropriate_response, find_pending_checkpoint, choose_required_line
 from services.session import get_session, save_session
 from services.gms import get_client, chat_completion
 from prompt.prompt import load_prompt
+from services.checkpoints import handle_checkpoint_choice
 
 router = APIRouter()
 
@@ -202,6 +204,8 @@ def start(req: StartRequest):
         "system_prompt": _build_system_prompt(scenario, user_profile, "INIT"),
         "history": [],
         "current_state": "INIT",  # 상태 머신: 현재 상태 추적
+        "current_phase": 0,
+        "completed_checkpoints": [],
         "ended": False,
         "report": None,
     }
@@ -247,25 +251,166 @@ def message(req: MessageRequest):
     scenario = sess["scenario"]
     current_state = sess.get("current_state", "INIT")
 
-    # 민감어 감지
-    if contains_sensitive(req.user_text, scenario):
-        report = scenario.get("safety_triggers", {}).get("on_detect", {}).get("report")
-        if not report:
-            report = scenario.get("scoring", {}).get("defaults", {}).get("blocked")
-        sess["ended"] = True
-        sess["report"] = report
-        # 변경된 세션 저장
-        save_session(req.session_id, sess)
-        return {
-            "content": "",
-            "event": "END_SIMULATION",
-            "report": report,
-            "current_state": current_state,
-            "next_state": "EXIT"
-        }
+    # # 민감어 감지
+    # if contains_sensitive(req.user_text, scenario):
+    #     report = scenario.get("safety_triggers", {}).get("on_detect", {}).get("report")
+    #     if not report:
+    #         report = scenario.get("scoring", {}).get("defaults", {}).get("blocked")
+    #     sess["ended"] = True
+    #     sess["report"] = report
+    #     # 변경된 세션 저장
+    #     save_session(req.session_id, sess)
+    #     return {
+    #         "content": "",
+    #         "event": "END_SIMULATION",
+    #         "report": report,
+    #         "current_state": current_state,
+    #         "next_state": "EXIT"
+    #     }
 
-    # 유저 발화 history에 추가 (메타데이터는 LLM 응답 파싱 후 추가)
-    sess["history"].append({"role": "user", "content": req.user_text})
+    # 선택지 처리: checkpoint_id와 choice_id가 오면 LLM 없이 즉시 처리
+    if req.choice_id and req.checkpoint_id:
+        try:
+            resp = handle_checkpoint_choice(
+                sess=sess,
+                scenario=scenario,
+                checkpoint_id=req.checkpoint_id,
+                choice_id=req.choice_id,
+            )
+            save_session(req.session_id, sess)
+            return resp
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    # 선택지 처리: 최근 체크포인트의 선택지와 매칭 확인 (label 매칭 백업 경로)
+    last_checkpoint_id = None
+    last_checkpoint_choices = []
+    for msg in reversed(sess.get("history", [])):
+        if msg.get("role") == "assistant" and msg.get("metadata", {}).get("checkpoint_id"):
+            last_checkpoint_id = msg["metadata"]["checkpoint_id"]
+            # 체크포인트에서 choices 찾기
+            checkpoints = scenario.get("flow", {}).get("checkpoints", [])
+            for cp in checkpoints:
+                if cp.get("id") == last_checkpoint_id:
+                    last_checkpoint_choices = cp.get("choices", [])
+                    break
+            break
+    
+    # 선택지 매칭 확인
+    selected_choice = None
+    if last_checkpoint_id and last_checkpoint_choices:
+        for choice in last_checkpoint_choices:
+            if choice.get("label") == req.user_text:
+                selected_choice = choice
+                break
+    
+    if selected_choice:
+        # 선택지 처리: user_reaction과 next_state 적용
+        user_reaction = selected_choice.get("user_reaction")
+        next_state = selected_choice.get("next_state", current_state)
+        choice_label = selected_choice.get("label", "")
+        
+        # 사용자 메시지를 선택지 라벨로 저장
+        sess["history"].append({"role": "user", "content": choice_label})
+        
+        # 상태 전이 처리
+        if next_state != current_state:
+            sess["current_state"] = next_state
+            # 시스템 프롬프트 재생성 (현재 상태 반영)
+            sess["system_prompt"] = _build_system_prompt(scenario, sess["user_profile"], next_state)
+            # 히스토리의 첫 번째 메시지(시스템 메시지) 업데이트
+            if sess["history"] and sess["history"][0].get("role") == "system":
+                sess["history"][0]["content"] = sess["system_prompt"]
+        
+        # 종료 상태 처리
+        if next_state == "EXIT":
+            report = scenario.get("scoring", {}).get("defaults", {}).get("success")
+            sess["ended"] = True
+            sess["current_state"] = next_state
+            sess["report"] = report
+            save_session(req.session_id, sess)
+            return {
+                "content": "",
+                "event": "END_SIMULATION",
+                "report": report,
+                "user_reaction": user_reaction,
+                "current_state": current_state,
+                "next_state": next_state
+            }
+        elif next_state == "TRAPPED":
+            report = scenario.get("scoring", {}).get("defaults", {}).get("trapped")
+            sess["ended"] = True
+            sess["current_state"] = next_state
+            sess["report"] = report
+            save_session(req.session_id, sess)
+            return {
+                "content": "",
+                "event": "END_SIMULATION",
+                "report": report,
+                "user_reaction": user_reaction,
+                "current_state": current_state,
+                "next_state": next_state
+            }
+        
+        # 정상 상태 전이: current_state 업데이트 반영 후 LLM 호출로 진행
+        current_state = sess.get("current_state", current_state)
+        save_session(req.session_id, sess)
+    else:
+        # 일반 사용자 메시지
+        sess["history"].append({"role": "user", "content": req.user_text})
+
+    # 체크포인트 우선 처리
+    current_phase = sess.get("current_phase", 0)
+    completed_checkpoints = sess.get("completed_checkpoints", [])
+    pending_cp = find_pending_checkpoint(
+        scenario=scenario,
+        current_state=current_state,
+        current_phase=current_phase,
+        completed_checkpoints=completed_checkpoints,
+    )
+
+    if pending_cp is not None:
+        # 이 턴은 LLM을 호출하지 않고, 체크포인트의 고정 멘트를 사용
+        line = choose_required_line(pending_cp)
+        
+        # {name} 플레이스홀더 치환
+        user_name = sess["user_profile"].get("name", "고객")
+        line = line.replace("{name}", user_name)
+
+        # phase 및 완료 체크포인트 업데이트
+        new_phase = pending_cp.get("phase", current_phase)
+        completed_checkpoints.append(pending_cp["id"])
+        sess["current_phase"] = new_phase
+        sess["completed_checkpoints"] = completed_checkpoints
+
+        # history에 assistant 응답 추가 (metadata로 checkpoint 정보 포함)
+        assistant_msg = {
+            "role": "assistant",
+            "content": line,
+            "metadata": {
+                "checkpoint_id": pending_cp["id"],
+                "phase": new_phase,
+                "next_state": current_state,
+            },
+        }
+        sess["history"].append(assistant_msg)
+        save_session(req.session_id, sess)
+
+        # 프론트에서 채팅창을 비활성화하고 선택지 모달을 띄울 수 있도록
+        # checkpoint 정보와 input_locked 플래그를 같이 내려준다.
+        return {
+            "content": line,
+            "event": None,
+            "report": None,
+            "current_state": current_state,
+            "next_state": current_state,
+            "checkpoint": {
+                "id": pending_cp["id"],
+                "phase": new_phase,
+                "choices": pending_cp.get("choices", []),
+            },
+            "input_locked": True
+        }
 
     client = get_client()
     reply_text = None
@@ -299,9 +444,17 @@ def message(req: MessageRequest):
 
     # 모델이 JSON 문자열 형태로 반환하는 경우 파싱하여 content/event/response를 반영
     parsed_response = None
+    # 디버깅: 원본 응답 로그
+    try:
+        raw_preview = reply_text if isinstance(reply_text, str) else str(reply_text)
+        print(f"[DEBUG][LLM RAW] {raw_preview[:300]}")
+        print(f"[DEBUG][LLM RAW FULL] {raw_preview}")
+    except Exception:
+        pass
     if isinstance(reply_text, str) and reply_text.strip().startswith("{"):
         try:
             parsed_response = json.loads(reply_text)
+            print("[DEBUG] LLM returned JSON (direct parse)")
         except Exception:
             # JSON이 아닌 경우 또는 파싱 실패 시, 중괄호를 찾아서 JSON 추출 시도
             try:
@@ -322,9 +475,12 @@ def message(req: MessageRequest):
                     if end_idx > start_idx:
                         json_str = reply_text[start_idx:end_idx]
                         parsed_response = json.loads(json_str)
+                        print("[DEBUG] LLM returned JSON (braces extracted)")
             except Exception:
                 # 파싱 실패 시 원문 문자열 사용
                 pass
+    else:
+        print("[DEBUG] LLM returned TEXT (non-JSON)")
     
     # 파싱된 응답 처리
     if parsed_response and isinstance(parsed_response, dict):
