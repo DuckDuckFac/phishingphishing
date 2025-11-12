@@ -68,25 +68,43 @@ def chat_completion(client: Any, messages: List[Dict[str, str]]) -> Optional[str
     
     try:
         if is_gpt5_model:
-            # 기존 chat.completions API 사용 (temperature, max_completion_tokens 파라미터 사용하지 않음)
             resp = client.chat.completions.create(
                 model=GMS_API_MODEL,
                 messages=messages,
             )
-            print(f"[GMS] chat.completions 응답: {resp}")
-            print(f"[GMS] chat.completions 응답: {resp.choices[0].message.content}")
-            return resp.choices[0].message.content  # type: ignore
+            print(f"[GMS][RAW OUT FULL] {resp}")
+            out = resp.choices[0].message.content  # type: ignore
+            try:
+                preview = out if isinstance(out, str) else str(out)
+                print(f"[GMS][RAW OUT] {preview[:300]}")
+                print(f"[GMS][RAW OUT FULL] {preview}")
+                if isinstance(out, str) and out.strip().startswith('{'):
+                    print("[GMS] Model likely returned JSON")
+                else:
+                    print("[GMS] Model returned TEXT")
+            except Exception:
+                pass
+            return out
         else:
-            # 기존 chat.completions API 사용
             resp = client.chat.completions.create(
                 model=GMS_API_MODEL,
                 messages=messages,
                 temperature=0.8,
                 max_tokens=200,
             )
-            print(f"[GMS] chat.completions 응답: {resp}")
-            print(f"[GMS] chat.completions 응답: {resp.choices[0].message.content}")
-            return resp.choices[0].message.content  # type: ignore
+            print(f"[GMS][RAW OUT FULL] {resp}")
+            out = resp.choices[0].message.content  # type: ignore
+            try:
+                preview = out if isinstance(out, str) else str(out)
+                print(f"[GMS][RAW OUT] {preview[:300]}")
+                print(f"[GMS][RAW OUT FULL] {preview}")
+                if isinstance(out, str) and out.strip().startswith('{'):
+                    print("[GMS] Model likely returned JSON")
+                else:
+                    print("[GMS] Model returned TEXT")
+            except Exception:
+                pass
+            return out
     except Exception as e:
         print(f"[GMS] chat.completions 예외: {e!r}")
         return None
