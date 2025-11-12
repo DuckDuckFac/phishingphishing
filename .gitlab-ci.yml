@@ -168,6 +168,19 @@ build-android:
     - apt-get --quiet update --yes
     - apt-get --quiet install --yes wget unzip git jq
     - *android-sdk-setup
+    # 프로덕션 서명 키 설정
+    - |
+      if [ -n "$KEYSTORE_FILE_B64" ]; then
+        echo "Setting up release signing key..."
+        echo "$KEYSTORE_FILE_B64" | base64 -d > ${CI_PROJECT_DIR}/release-key.jks
+        export KEYSTORE_FILE="${CI_PROJECT_DIR}/release-key.jks"
+        export KEYSTORE_PASSWORD="${KEYSTORE_PASSWORD}"
+        export KEY_ALIAS="${KEY_ALIAS}"
+        export KEY_PASSWORD="${KEY_PASSWORD}"
+        echo "Release signing key configured successfully"
+      else
+        echo "Warning: KEYSTORE_FILE_B64 not set, will use debug signing"
+      fi
 
   script:
     - echo "Building Android release APK..."
@@ -227,6 +240,8 @@ build-android:
     expire_in: 30 days
 
   rules:
+    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
+      when: on_success
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
 
@@ -279,6 +294,8 @@ deploy-frontend:
       echo "Frontend APK and version info deployed successfully!"
 
   rules:
+    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
+      when: on_success
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
 
