@@ -25,14 +25,18 @@ k13b104.p.ssafy.io {
 		reverse_proxy grafana:3000
 	}
 
-	# Prometheus (선택사항 - Basic Auth 권장)
-	# handle_path /prometheus* {
-	# 	basicauth {
-	# 		admin $2a$14$... # htpasswd로 생성한 해시
-	# 	}
-	# 	reverse_proxy prometheus:9090
-	# }
+	# APK 파일 직접 제공 (try_files 적용 안 함)
+	@apk path *.apk
+	handle @apk {
+		root * /srv/frontend
+		header {
+			Content-Type "application/vnd.android.package-archive"
+			Content-Disposition "attachment"
+		}
+		file_server
+	}
 
+	# 나머지 파일 및 SPA fallback
 	handle {
 		root * /srv/frontend
 		file_server
