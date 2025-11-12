@@ -24,7 +24,6 @@ def generate_reason_with_gpt(transcript, label):
     
     label_text = "피싱" if label == 1 else "정상"
     
-    # <<<--- [핵심 수정] 모든 지시사항, 예시, 과제를 하나의 "깡 텍스트"로 통합
     raw_prompt = f"""
 As an expert AI, your task is to generate a detailed, single-paragraph reason in Korean for the provided judgment. This reason is for fine-tuning a smaller AI, so it must be logical, clear, and context-rich.
 
@@ -67,26 +66,31 @@ As an expert AI, your task is to generate a detailed, single-paragraph reason in
 - **Generated Reason**: [Write your single-paragraph reason here in Korean, following all principles and constraints above]
 """
 
-
-    # <<<--- 'messages' 구조를 단순화
     payload = {
         "model": MODEL_NAME,
         "messages": [
-            # 단일 'user' 역할에 모든 텍스트를 담아 전송
             { "role": "user", "content": raw_prompt.strip() }
         ],
     }
 
+    # <<<--- [추가] API 호출 시작 시간 기록
+    start_time = time.time()
+    
     try:
         response = requests.post(API_URL, headers=headers, json=payload, timeout=90)
         response.raise_for_status()
         reason = response.json()["choices"][0]["message"]["content"].strip()
-        return reason
+        
+        # <<<--- [추가] API 호출 종료 시간 계산
+        elapsed_time = time.time() - start_time
+        
+        return reason, elapsed_time
     except requests.exceptions.RequestException as e:
-        # 오류 발생 시 서버가 보낸 메시지를 포함하여 출력
-        return f"오류 발생: {e}, 서버 응답: {response.text}"
+        elapsed_time = time.time() - start_time
+        return f"오류 발생: {e}, 서버 응답: {response.text}", elapsed_time
     except Exception as e:
-        return f"알 수 없는 오류 발생: {e}"
+        elapsed_time = time.time() - start_time
+        return f"알 수 없는 오류 발생: {e}", elapsed_time
 
 def main():
     try:
@@ -103,6 +107,10 @@ def main():
     print(f"총 {total_count}개의 샘플 데이터에 대한 '깡 텍스트' 방식 테스트를 시작합니다...")
     print(f"모델: {MODEL_NAME}\n")
 
+    # <<<--- [추가] 전체 시작 시간 기록
+    total_start_time = time.time()
+    total_api_time = 0
+
     for i, item in enumerate(test_data):
         transcript = item.get("transcript")
         label = item.get("label")
@@ -116,14 +124,24 @@ def main():
         print(f"테스트 {i+1}/{total_count} | 실제 판정: {label_text}")
         print(f"  - 입력 (일부): {transcript[:100]}...")
         
-        reason = generate_reason_with_gpt(transcript, label)
+        # <<<--- [수정] 시간 정보를 함께 받음
+        reason, api_time = generate_reason_with_gpt(transcript, label)
+        total_api_time += api_time
 
+        print(f"  - API 호출 시간: {api_time:.2f}초")
         print(f"  - 생성된 상세 이유:\n    {reason}")
         print(f"{'='*60}\n")
         
         time.sleep(1)
 
+    # <<<--- [추가] 전체 실행 시간 계산 및 출력
+    total_elapsed_time = time.time() - total_start_time
+
     print("✅ 5개 샘플 테스트가 완료되었습니다.")
+    print(f"\n📊 통계:")
+    print(f"  - 총 API 호출 시간: {total_api_time:.2f}초")
+    print(f"  - 평균 API 호출 시간: {total_api_time/total_count:.2f}초")
+    print(f"  - 전체 실행 시간 (대기 시간 포함): {total_elapsed_time:.2f}초")
 
 if __name__ == "__main__":
     main()
