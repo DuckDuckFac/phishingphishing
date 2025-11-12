@@ -89,8 +89,8 @@ def chat_completion(client: Any, messages: List[Dict[str, str]]) -> Optional[str
             resp = client.chat.completions.create(
                 model=GMS_API_MODEL,
                 messages=messages,
-                temperature=0.8,
-                max_tokens=200,
+                temperature=0.7,
+                # max_tokens=200,
             )
             print(f"[GMS][RAW OUT FULL] {resp}")
             out = resp.choices[0].message.content  # type: ignore
