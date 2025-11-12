@@ -11,6 +11,7 @@ simulation/
 ├── routers/
 │   └── simulation.py       # 엔드포인트: /test, /scenarios, /start, /message, /report
 ├── services/
+│   ├── checkpoints.py      # 학습을 위한 체크포인트/진행상황 관리 로직
 │   ├── scenario.py         # 시나리오 로딩/민감어 감지/폴백 응답
 │   ├── session.py          # 인메모리 세션 저장소
 │   └── gms.py              # GMS/OpenAI 호출 유틸
