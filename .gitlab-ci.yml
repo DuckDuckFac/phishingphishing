@@ -240,8 +240,6 @@ build-android:
     expire_in: 30 days
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
-      when: on_success
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
 
@@ -294,8 +292,6 @@ deploy-frontend:
       echo "Frontend APK and version info deployed successfully!"
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
-      when: on_success
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
 
