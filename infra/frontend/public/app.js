@@ -21,6 +21,16 @@ async function loadVersionInfo() {
             commitSha.textContent = data.commitSha.substring(0, 8);
         }
 
+        // Update download link with versioned filename
+        const downloadBtn = document.getElementById('download-btn');
+        const apkFilename = `PhishingPhishing-v${data.versionName}-${data.versionCode}.apk`;
+        downloadBtn.href = apkFilename;
+        // Set download attribute to specify the filename when downloaded
+        downloadBtn.download = apkFilename;
+
+        // Update QR code URL to use versioned filename
+        generateQRCode(apkFilename);
+
         // Update changelog
         const changelogDiv = document.getElementById('changelog');
         if (data.changelog && data.changelog.length > 0) {
@@ -43,9 +53,6 @@ async function loadVersionInfo() {
         } else {
             changelogDiv.innerHTML = '<p>변경사항이 없습니다.</p>';
         }
-
-        // Generate QR code
-        generateQRCode();
     } catch (error) {
         console.error('Failed to load version info:', error);
 
@@ -55,17 +62,17 @@ async function loadVersionInfo() {
         document.getElementById('commit-sha').textContent = 'unknown';
         document.getElementById('changelog').innerHTML = '<p>변경사항 정보를 불러올 수 없습니다.</p>';
 
-        // Still generate QR code
-        generateQRCode();
+        // Still generate QR code with fallback
+        generateQRCode('app.apk');
     }
 }
 
 // Generate QR code for APK download
-function generateQRCode() {
+function generateQRCode(apkFilename = 'app.apk') {
     const qrCodeElement = document.getElementById('qrcode');
     qrCodeElement.innerHTML = ''; // Clear any existing QR code
 
-    const apkUrl = window.location.origin + '/app.apk';
+    const apkUrl = window.location.origin + '/' + apkFilename;
 
     new QRCode(qrCodeElement, {
         text: apkUrl,
@@ -78,14 +85,15 @@ function generateQRCode() {
 }
 
 // Track download
-document.getElementById('download-btn')?.addEventListener('click', function() {
-    console.log('APK download started');
+document.getElementById('download-btn')?.addEventListener('click', function(e) {
+    const filename = e.target.href.split('/').pop();
+    console.log('APK download started:', filename);
 
     // You can add analytics tracking here if needed
     if (typeof gtag !== 'undefined') {
         gtag('event', 'download', {
             'event_category': 'APK',
-            'event_label': 'app.apk'
+            'event_label': filename
         });
     }
 });
