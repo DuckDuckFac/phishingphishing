@@ -47,9 +47,6 @@ fun AppNavHost() {
                 onTestRealtime = {
                     navController.navigate("realtime-test")
                 },
-                onOpenRecordingFolder = {
-                    navController.navigate("call-recording-settings")
-                },
                 onLogin = { 
                     navController.navigate("login") 
                 },

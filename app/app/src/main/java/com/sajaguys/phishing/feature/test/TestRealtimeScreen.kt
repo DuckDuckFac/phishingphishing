@@ -1,5 +1,6 @@
 package com.sajaguys.phishing.feature.test
 
+import android.content.Context
 import android.os.Environment
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
+import dagger.hilt.android.qualifiers.ApplicationContext
 
 /**
  * 테스트용 화면
@@ -37,6 +39,9 @@ fun TestRealtimeRoute(
         onTestWithFile = { filePath ->
             viewModel.testWithFile(filePath)
         },
+        onTestLatestSnapshot = {
+            viewModel.testWithLatestSnapshot()
+        },
         onStop = { viewModel.stop() }
     )
 }
@@ -45,6 +50,7 @@ fun TestRealtimeRoute(
 fun TestRealtimeScreen(
     state: TestState,
     onTestWithFile: (String) -> Unit,
+    onTestLatestSnapshot: () -> Unit,
     onStop: () -> Unit
 ) {
     val context = LocalContext.current
@@ -86,6 +92,16 @@ fun TestRealtimeScreen(
                 }
             }
             
+            Divider()
+            
+            Button(
+                onClick = onTestLatestSnapshot,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !state.isRunning
+            ) {
+                Text("마지막 통화 스냅샷으로 테스트")
+            }
+
             Divider()
             
             // 컨트롤
@@ -214,7 +230,8 @@ data class TestState(
 @HiltViewModel
 class TestRealtimeViewModel @Inject constructor(
     private val startRealtimeAnalysis: StartRealtimeAnalysisUseCase,
-    private val stopRealtimeAnalysis: StopRealtimeAnalysisUseCase
+    private val stopRealtimeAnalysis: StopRealtimeAnalysisUseCase,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
     
     private val _state = MutableStateFlow(TestState())
@@ -235,38 +252,42 @@ class TestRealtimeViewModel @Inject constructor(
                 }
                 
                 addLog("✅ 파일 존재 (${file.length()} bytes)")
-                addLog("분석 시작...")
-                
-                _state.value = _state.value.copy(
-                    isRunning = true,
-                    error = null
-                )
-                
-                val callId = "test_${System.currentTimeMillis()}"
-                
-                startRealtimeAnalysis(file, callId)
-                    .collect { result ->
-                        result.onSuccess { analysisResult ->
-                            addLog("✅ 세그먼트 #${analysisResult.segmentCount} 처리 완료")
-                            addLog("  └ 텍스트: ${analysisResult.latestSegmentText.take(30)}...")
-                            addLog("  └ 위험도: ${(analysisResult.currentRiskScore * 100).toInt()}%")
-                            
-                            _state.value = _state.value.copy(
-                                segmentCount = analysisResult.segmentCount,
-                                accumulatedTextLength = analysisResult.accumulatedText.length,
-                                accumulatedText = analysisResult.accumulatedText,
-                                riskScore = analysisResult.currentRiskScore
-                            )
-                        }
-                        
-                        result.onFailure { error ->
-                            addLog("❌ 오류: ${error.message}")
-                            _state.value = _state.value.copy(
-                                error = error.message
-                            )
-                        }
-                    }
+                startAnalysis(file)
                     
+            } catch (e: Exception) {
+                addLog("❌ 예외 발생: ${e.message}")
+                _state.value = _state.value.copy(
+                    isRunning = false,
+                    error = e.message
+                )
+            }
+        }
+    }
+
+    fun testWithLatestSnapshot() {
+        viewModelScope.launch {
+            try {
+                val liveDir = File(context.getExternalFilesDir(null), "call_recordings/live")
+                if (!liveDir.exists()) {
+                    val message = "스냅샷 폴더가 없습니다: ${liveDir.absolutePath}"
+                    addLog("❌ $message")
+                    _state.value = _state.value.copy(error = message)
+                    return@launch
+                }
+
+                val latest = liveDir.listFiles { file ->
+                    file.isFile && (file.extension.equals("m4a", ignoreCase = true) || file.extension.equals("wav", ignoreCase = true))
+                }?.maxByOrNull { it.lastModified() }
+
+                if (latest == null) {
+                    val message = "스냅샷 파일을 찾지 못했습니다."
+                    addLog("❌ $message")
+                    _state.value = _state.value.copy(error = message)
+                    return@launch
+                }
+
+                addLog("마지막 스냅샷 선택: ${latest.name} (${latest.length()} bytes)")
+                startAnalysis(latest)
             } catch (e: Exception) {
                 addLog("❌ 예외 발생: ${e.message}")
                 _state.value = _state.value.copy(
@@ -296,6 +317,40 @@ class TestRealtimeViewModel @Inject constructor(
         _state.value = _state.value.copy(
             logs = _state.value.logs + log
         )
+    }
+
+    private suspend fun startAnalysis(file: File) {
+        addLog("분석 시작...")
+
+        _state.value = _state.value.copy(
+            isRunning = true,
+            error = null
+        )
+
+        val callId = "test_${System.currentTimeMillis()}"
+
+        startRealtimeAnalysis(file, callId)
+            .collect { result ->
+                result.onSuccess { analysisResult ->
+                    addLog("✅ 세그먼트 #${analysisResult.segmentCount} 처리 완료")
+                    addLog("  └ 텍스트: ${analysisResult.latestSegmentText.take(30)}...")
+                    addLog("  └ 위험도: ${(analysisResult.currentRiskScore * 100).toInt()}%")
+                    
+                    _state.value = _state.value.copy(
+                        segmentCount = analysisResult.segmentCount,
+                        accumulatedTextLength = analysisResult.accumulatedText.length,
+                        accumulatedText = analysisResult.accumulatedText,
+                        riskScore = analysisResult.currentRiskScore
+                    )
+                }
+                
+                result.onFailure { error ->
+                    addLog("❌ 오류: ${error.message}")
+                    _state.value = _state.value.copy(
+                        error = error.message
+                    )
+                }
+            }
     }
 }
 

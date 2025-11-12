@@ -241,6 +241,7 @@ object RecordingSnapshotter {
             pos += from.transferTo(pos, size - pos, to)
         }
     }
+
 }
 
 

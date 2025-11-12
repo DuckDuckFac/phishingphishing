@@ -1,6 +1,5 @@
 package com.sajaguys.phishing.feature.common.ui.screen
 
-import android.content.pm.PackageManager
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Environment
@@ -8,11 +7,9 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,6 +21,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.sajaguys.phishing.feature.call.startCallMonitoringService
 
 @Composable
 fun WelcomeScreen(
@@ -31,25 +32,30 @@ fun WelcomeScreen(
     onTestPhishing: () -> Unit,
     onTestStt: () -> Unit = {},
     onTestRealtime: () -> Unit = {},
-    onOpenRecordingFolder: () -> Unit = {},
     onLogin: () -> Unit,
     onNavigateToHome: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val requiredPermissions = remember { buildRequiredPermissions() }
+    var hasPermissions by remember { mutableStateOf(hasAllPermissions(context, requiredPermissions)) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            testRecordingRecovery(context, coroutineScope)
-        } else {
-            android.widget.Toast.makeText(
-                context,
-                "권한이 필요합니다. 설정에서 권한을 허용해주세요.",
-                android.widget.Toast.LENGTH_LONG
-            ).show()
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        hasPermissions = hasAllPermissions(context, requiredPermissions)
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasPermissions) {
+            permissionLauncher.launch(requiredPermissions)
+        }
+    }
+
+    LaunchedEffect(hasPermissions) {
+        if (hasPermissions) {
+            context.startCallMonitoringService()
         }
     }
 
@@ -81,19 +87,6 @@ fun WelcomeScreen(
         ) {
             Text(
                 text = "자동 통화 녹음 설정 시작",
-                style = MaterialTheme.typography.titleMedium
-            )
-        }
-
-        OutlinedButton(
-            onClick = onOpenRecordingFolder,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(bottom = 16.dp)
-        ) {
-            Text(
-                text = "통화 녹음 폴더 선택",
                 style = MaterialTheme.typography.titleMedium
             )
         }
@@ -153,16 +146,10 @@ fun WelcomeScreen(
 
         OutlinedButton(
             onClick = {
-                val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    android.Manifest.permission.READ_MEDIA_AUDIO
+                if (hasPermissions) {
+                    testRecordingRecovery(context, coroutineScope, requiredPermissions)
                 } else {
-                    android.Manifest.permission.READ_EXTERNAL_STORAGE
-                }
-
-                if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
-                    testRecordingRecovery(context, coroutineScope)
-                } else {
-                    permissionLauncher.launch(permission)
+                    permissionLauncher.launch(requiredPermissions)
                 }
             },
             modifier = Modifier
@@ -190,7 +177,11 @@ fun WelcomeScreen(
     }
 }
 
-private fun testRecordingRecovery(context: android.content.Context, coroutineScope: CoroutineScope) {
+private fun testRecordingRecovery(
+    context: android.content.Context,
+    coroutineScope: CoroutineScope,
+    requiredPermissions: Array<String>
+) {
     coroutineScope.launch {
         withContext(Dispatchers.IO) {
             val dir = context.filesDir.resolve("recordings")
@@ -253,15 +244,10 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
             }
 
             // 권한 확인
-            val hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
-            } else {
-                ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-            }
-
-            if (!hasPermission) {
-                val permName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) "READ_MEDIA_AUDIO" else "READ_EXTERNAL_STORAGE"
-                val message = "권한이 없습니다: $permName\n설정에서 권한을 허용해주세요."
+            val currentPermissionsGranted = hasAllPermissions(context, requiredPermissions)
+            if (!currentPermissionsGranted) {
+                val permNames = requiredPermissions.joinToString(", ")
+                val message = "권한이 없습니다: $permNames\n설정에서 권한을 허용해주세요."
                 Log.e("REC-TEST", message)
                 withContext(Dispatchers.Main) {
                     Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -278,7 +264,7 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
             } catch (e: Exception) {
                 Log.e("REC-TEST", "파일 속성 확인 중 예외", e)
             }
-            Log.i("REC-TEST", "권한 상태: READ_MEDIA_AUDIO=${hasPermission}")
+            Log.i("REC-TEST", "권한 상태: granted=$currentPermissionsGranted, 요청 퍼미션=${requiredPermissions.joinToString()}")
             Log.i("REC-TEST", "작업 디렉토리: ${dir.absolutePath}")
 
             runCatching {
@@ -368,4 +354,23 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
         }
     }
 }
+
+
+private fun buildRequiredPermissions(): Array<String> =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        arrayOf(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_PHONE_STATE
+        )
+    } else {
+        arrayOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.READ_PHONE_STATE
+        )
+    }
+
+private fun hasAllPermissions(context: android.content.Context, permissions: Array<String>): Boolean =
+    permissions.all { permission ->
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
 

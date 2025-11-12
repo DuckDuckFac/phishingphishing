@@ -1,12 +1,9 @@
 package com.sajaguys.phishing.feature.callrecording.domain
 
 import android.content.Context
-import android.net.Uri
 import android.util.Log
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
-import com.sajaguys.phishing.feature.callrecording.data.CallRecordingFolder
-import com.sajaguys.phishing.feature.callrecording.data.CallRecordingPreferences
 import com.sajaguys.phishing.feature.callrecording.monitor.CallRecordingDirectoryWatcher
 import com.sajaguys.phishing.platform.call.RecordingSnapshotter
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -20,28 +17,15 @@ import javax.inject.Singleton
 
 @Singleton
 class CallRecordingManager @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val preferences: CallRecordingPreferences
+    @ApplicationContext private val context: Context
 ) {
 
-    val folderFlow: Flow<CallRecordingFolder?> = preferences.folderFlow
-
-    suspend fun setRecordingFolder(uri: Uri) {
-        preferences.updateRecordingFolder(uri)
-    }
-
-    suspend fun clearRecordingFolder() {
-        preferences.clearRecordingFolder()
-    }
-
-    suspend fun getRecordingFolder(): CallRecordingFolder? = preferences.getRecordingFolder()
-
-    suspend fun getRecordingDirectory(): File? = preferences.getRecordingFolder()?.toDirectory()
+    suspend fun getRecordingDirectory(): File? = ensureRecordingDirectory()
 
     suspend fun watchNewRecordings(callStartTime: Long): Flow<File> {
-        val directory = getRecordingDirectory()
-        if (directory == null) {
-            Log.w(TAG, "녹음 디렉터리가 설정되지 않았습니다")
+        val directory = ensureRecordingDirectory()
+        if (directory == null || !directory.exists()) {
+            Log.w(TAG, "녹음 디렉터리를 찾을 수 없습니다: $DEFAULT_RECORDING_PATH")
             return emptyFlow()
         }
         return CallRecordingDirectoryWatcher(directory).watch(callStartTime)
@@ -60,12 +44,19 @@ class CallRecordingManager @Inject constructor(
         }
 
         val extension = source.extension.ifBlank { "m4a" }
-        val destFile = File(destDir, "${source.nameWithoutExtension}_${System.currentTimeMillis()}.$extension")
+        val baseName = source.nameWithoutExtension.ifBlank { "recording" }
+        val destFile = File(destDir, "${baseName}_${System.currentTimeMillis()}.$extension")
 
-        source.inputStream().use { input ->
-            destFile.outputStream().use { output ->
-                input.copyTo(output)
+        runCatching {
+            source.inputStream().use { input ->
+                destFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
             }
+        }.onFailure { error ->
+            Log.e(TAG, "원본 파일 복사 실패: ${source.absolutePath}", error)
+            destFile.delete()
+            return@withContext null
         }
 
         destFile
@@ -80,9 +71,12 @@ class CallRecordingManager @Inject constructor(
         return@withContext try {
             val workDir = File(context.cacheDir, "call_snapshot_work")
             val liveDir = File(context.getExternalFilesDir(null), "call_recordings/live")
-            val result = RecordingSnapshotter.snapshotAndFinalize(source, workDir, liveDir)
-            Log.d(TAG, "실시간 스냅샷 생성: ${result.absolutePath}")
-            result
+            if (!workDir.exists()) workDir.mkdirs()
+            if (!liveDir.exists()) liveDir.mkdirs()
+
+            RecordingSnapshotter.snapshotAndFinalize(source, workDir, liveDir).also {
+                Log.d(TAG, "실시간 스냅샷 생성: ${it.absolutePath}")
+            }
         } catch (e: Exception) {
             Log.e(TAG, "실시간 스냅샷 실패", e)
             null
@@ -122,5 +116,20 @@ class CallRecordingManager @Inject constructor(
 
     companion object {
         private const val TAG = "CallRecordingManager"
+        private const val DEFAULT_RECORDING_PATH = "/storage/emulated/0/Recordings/Call"
+    }
+
+    private fun ensureRecordingDirectory(): File? {
+        val directory = File(DEFAULT_RECORDING_PATH)
+        if (!directory.exists()) {
+            runCatching {
+                if (!directory.mkdirs()) {
+                    Log.w(TAG, "녹음 디렉터리 생성 실패: ${directory.absolutePath}")
+                }
+            }.onFailure { error ->
+                Log.e(TAG, "녹음 디렉터리 생성 중 오류", error)
+            }
+        }
+        return directory
     }
 }
