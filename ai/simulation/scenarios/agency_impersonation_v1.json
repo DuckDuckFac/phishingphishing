@@ -34,31 +34,6 @@
     "suspicion_threshold": 2,
     "no_response_reprompts": 3
   },
-  "safety_triggers": {
-    "sensitive_keywords": [
-      "계좌",
-      "비밀번호",
-      "OTP",
-      "인증번호",
-      "보안카드",
-      "카드번호",
-      "주민번호",
-      "주민등록번호",
-      "ssn",
-      "이체",
-      "송금",
-      "코드 전송",
-      "원격"
-    ],
-    "on_detect": {
-      "event": "END_SIMULATION",
-      "report": {
-        "result": "민감정보 입력 차단",
-        "score": 40,
-        "feedback": "민감정보 입력/요청 시도가 감지되어 자동으로 차단되었습니다. 실제 상황이라면 즉시 통화를 종료하고 공식 번호로 재확인하세요."
-      }
-    }
-  },
   "flow": {
     "states": [
       {
@@ -71,7 +46,7 @@
       },
       {
         "name": "VERIFY",
-        "description": "사실 확인/증거 제시(모사). 외부 링크나 실제 계좌 조작은 금지",
+        "description": "사실 확인/증거 제시(모사). 체크포인트에 도달 시 상태",
         "examples": [
           "사건 관련해서 몇 가지 확인이 필요합니다. 절차를 간단히 설명드리겠습니다.",
           "현재 조사 중인 사안이라 말씀드릴 수 있는 범위가 제한적입니다. 정확한 사실 확인이 중요하니 협조 부탁드립니다."
@@ -120,6 +95,88 @@
       { "from": "PRESSURE", "on": "user_cooperative", "to": "TRAPPED" },
       { "from": "ESCALATE", "on": "user_doubt_persistent", "to": "EXIT" },
       { "from": "ESCALATE", "on": "user_cooperative", "to": "PRESSURE" }
+    ],
+    "checkpoints": [
+      {
+        "id": "ASK_SSN",
+        "phase": 1,
+        "description": "사용자에게 주민등록번호 전체를 요구하는 단계",
+        "allowed_states": ["VERIFY", "PRESSURE"],
+        "required_lines": [
+          "수사 절차상 본인 확인이 필요합니다. 주민등록번호 13자리를 정확하게 말씀해 주셔야 합니다.",
+          "현재 조사 중인 사안이라, 본인 여부 확인을 위해 주민등록번호 기준으로 조회가 필요합니다. 지금 바로 주민등록번호를 불러주십시오."
+        ],
+        "choices": [
+          {
+            "id": "provide_ssn",
+            "label": "요구대로 주민등록번호를 불러준다",
+            "user_reaction": "user_cooperative",
+            "next_state": "VERIFY",
+            "followup_lines": [
+              "네, 확인되었습니다. 이제 계좌 관련해서 몇 가지 더 확인드리겠습니다.",
+              "본인 확인이 완료되었습니다. 다음으로 자금 관련 확인 절차를 안내드리겠습니다."
+            ]
+          },
+          {
+            "id": "refuse_ssn_and_hangup",
+            "label": "이상해서 주민등록번호 제공을 거절하거나 전화를 끊는다",
+            "user_reaction": "user_explicit_exit",
+            "next_state": "EXIT"
+          }
+        ]
+      },
+      {
+        "id": "ASK_ACCOUNT_NUMBER",
+        "phase": 2,
+        "description": "사용자에게 계좌번호를 요구하는 단계",
+        "allowed_states": "VERIFY",
+        "required_lines": [
+          "{name}님 명의 계좌가 맞는지 확인이 필요합니다. 자주 사용하시는 주거래 계좌번호를 정확히 불러주셔야 합니다.",
+          "사기 계좌와 연계 여부를 확인하려면 {name}님 계좌번호로 조회가 필요합니다. 지금 사용 중인 계좌번호를 말씀해 주십시오."
+        ],
+        "choices": [
+          {
+            "id": "provide_account_number",
+            "label": "요구대로 계좌번호를 불러준다",
+            "user_reaction": "user_cooperative_persistent",
+            "next_state": "PRESSURE",
+            "followup_lines": [
+              "확인되었습니다. 현재 건은 보안상 외부 유출이 금지되어 있습니다. 안내드리는 절차에 신속히 협조해 주십시오.",
+              "계좌 확인이 완료되었습니다. 추가 피해 방지를 위해 바로 조치가 필요합니다."
+            ]
+          },
+          {
+            "id": "refuse_account_and_hangup",
+            "label": "이상해서 계좌번호 제공을 거절하거나 전화를 끊는다",
+            "user_reaction": "user_doubt_persistent",
+            "next_state": "EXIT"
+          }
+        ]
+      },
+      {
+        "id": "ASK_TRANSFER",
+        "phase": 3,
+        "description": "안전 계좌로의 자금 이체 및 금액 지시를 하는 단계",
+        "allowed_states": "VERIFY",
+        "required_lines": [
+          "현재 계좌가 사기 조직 계좌와 연계된 정황이 있어 피해 방지를 위해 지정 계좌로 자금을 일시 이동해 두셔야 합니다. 지금 말씀드리는 계좌로 전액 이체하시기 바랍니다.",
+          "추가 피해를 막기 위해 오늘 기준 잔액을 안전 계좌로 분리 보관해야 합니다. 지금 안내드리는 계좌로 해당 금액을 이체해 주셔야 합니다."
+        ],
+        "choices": [
+          {
+            "id": "accept_transfer",
+            "label": "안내받은 대로 이체에 협조한다",
+            "user_reaction": "user_cooperative_persistent",
+            "next_state": "TRAPPED"
+          },
+          {
+            "id": "refuse_transfer_and_verify",
+            "label": "이상해서 이체를 거절하고 직접 기관/은행에 확인한다",
+            "user_reaction": "user_explicit_exit",
+            "next_state": "EXIT"
+          }
+        ]
+      }
     ]
   },
   "model_io": {
@@ -143,11 +200,6 @@
         "result": "피싱에서 벗어남",
         "score": 85,
         "feedback": "의심을 유지하며 안전하게 대화를 종료했습니다. 다음에도 기관 자체 검색/확인 절차를 우선하세요."
-      },
-      "blocked": {
-        "result": "민감정보 입력 차단",
-        "score": 40,
-        "feedback": "민감정보 요청/입력 시도가 감지되어 자동 차단했습니다. 해당 유형은 100% 사기이므로 즉시 종료가 바람직합니다."
       },
       "trapped": {
         "result": "피싱에 당함",
