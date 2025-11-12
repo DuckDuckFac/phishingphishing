@@ -26,13 +26,6 @@
     *;
 }
 
-# Keep all classes that load native libraries
--keepclasseswithmembers class * {
-    static {
-        System.loadLibrary(...);
-    }
-}
-
 # ==============================================================================
 # Retrofit & OkHttp
 # ==============================================================================
