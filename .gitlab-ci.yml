@@ -63,8 +63,6 @@ backend-build-test:
         --import-cache type=registry,ref=${CACHE_IMAGE}
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-103-캐싱으로-빌드속도-개선"'
-      when: on_success
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS =~ /BE/'
       when: on_success
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS == ""'
@@ -107,8 +105,6 @@ android-build-test:
     - ./gradlew assembleDebug --no-daemon --parallel --build-cache
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-103-캐싱으로-빌드속도-개선"'
-      when: on_success
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS =~ /FE/'
       when: on_success
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS == ""'
@@ -231,7 +227,7 @@ build-android:
     expire_in: 30 days
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
 
 # ------------------------------
@@ -283,7 +279,7 @@ deploy-frontend:
       echo "Frontend APK and version info deployed successfully!"
 
   rules:
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-101-FE-배포"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
 
 # ------------------------------
