@@ -12,9 +12,11 @@ import com.sajaguys.phishing.core.session.rememberSessionState
 import com.sajaguys.phishing.feature.auth.ui.screen.LoginRoute
 import com.sajaguys.phishing.feature.callrecordingdirection.ui.screen.CallRecordingDirectionIntroScreen
 import com.sajaguys.phishing.feature.common.ui.screen.WelcomeScreen
+import com.sajaguys.phishing.feature.countermeasure.ui.screen.CountermeasureRoute
 import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionHistoryRoute
 import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionReportScreen
 import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
+import com.sajaguys.phishing.feature.phishingtypes.ui.screen.PhishingTypesRoute
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
 import com.sajaguys.phishing.feature.settings.ui.screen.SettingsRoute
 import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationChatRoute
@@ -111,6 +113,28 @@ fun AppNavHost() {
                 },
                 onNavigateToSimulation = {
                     navController.navigate("simulation-consent")
+                },
+                onNavigateToCountermeasure = {
+                    navController.navigate("countermeasure")
+                },
+                onNavigateToPhishingTypes = {
+                    navController.navigate("phishingtypes")
+                }
+            )
+        }
+        
+        composable("countermeasure") {
+            CountermeasureRoute(
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        composable("phishingtypes") {
+            PhishingTypesRoute(
+                onBackClick = {
+                    navController.popBackStack()
                 }
             )
         }

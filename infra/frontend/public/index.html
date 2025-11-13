@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhishingPhishing - 앱 다운로드</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>PhishingPhishing</h1>
+            <p class="subtitle">보이스피싱 탐지 및 분석 앱</p>
+        </header>
+
+        <main>
+            <div class="card download-card">
+                <div class="app-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="9" cy="7" r="4"></circle>
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                    </svg>
+                </div>
+                <h2>Android 앱 다운로드</h2>
+                <div class="version-info">
+                    <span id="app-version" class="version-badge">버전 정보 로딩 중...</span>
+                    <span id="build-date" class="build-date"></span>
+                </div>
+
+                <a href="app.apk" class="download-btn" id="download-btn" download>
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    APK 다운로드
+                </a>
+
+                <div class="qr-section">
+                    <p class="qr-title">QR 코드로 빠르게 다운로드</p>
+                    <div id="qrcode" class="qr-code"></div>
+                </div>
+            </div>
+
+            <div class="card info-card">
+                <h3>앱 정보</h3>
+                <ul class="info-list">
+                    <li>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 11l3 3L22 4"></path>
+                            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                        </svg>
+                        실시간 보이스피싱 탐지
+                    </li>
+                    <li>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 11l3 3L22 4"></path>
+                            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                        </svg>
+                        AI 기반 통화 분석
+                    </li>
+                    <li>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 11l3 3L22 4"></path>
+                            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                        </svg>
+                        통화 기록 및 위험도 분석
+                    </li>
+                </ul>
+            </div>
+
+            <div class="card changelog-card">
+                <h3>변경사항</h3>
+                <div id="changelog" class="changelog">
+                    <p class="loading">변경사항을 불러오는 중...</p>
+                </div>
+            </div>
+
+            <div class="card requirements-card">
+                <h3>시스템 요구사항</h3>
+                <ul class="info-list">
+                    <li>Android 8.0 (API 26) 이상</li>
+                    <li>최소 100MB 이상의 저장 공간</li>
+                    <li>인터넷 연결 필요</li>
+                </ul>
+            </div>
+
+            <div class="card install-guide">
+                <h3>설치 방법</h3>
+                <ol class="install-steps">
+                    <li>위의 'APK 다운로드' 버튼을 클릭하거나 QR 코드를 스캔하세요.</li>
+                    <li>다운로드가 완료되면 APK 파일을 실행하세요.</li>
+                    <li>보안 경고가 나타날 경우, '설정'으로 이동하여 '출처를 알 수 없는 앱 설치'를 허용하세요.</li>
+                    <li>설치가 완료되면 앱을 실행하여 사용하세요.</li>
+                </ol>
+            </div>
+        </main>
+
+        <footer>
+            <p>&copy; 2024 PhishingPhishing. All rights reserved.</p>
+            <p class="commit-info">Commit: <span id="commit-sha">Loading...</span></p>
+        </footer>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

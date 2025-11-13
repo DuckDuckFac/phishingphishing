@@ -6,23 +6,14 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      - "127.0.0.1:2019:2019"  # Admin API (localhost only)
     networks:
       - caddy-network
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile
       - caddy_data:/data
       - caddy_config:/config
-    depends_on:
-      - whoami
-
-  whoami:
-    image: containous/whoami
-    container_name: whoami
-    networks:
-      - caddy-network
-    expose:
-      - "80"
-    restart: always
+      - ../frontend/public:/srv/frontend:ro
 
 networks:
   caddy-network:

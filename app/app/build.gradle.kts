@@ -69,6 +69,23 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            // CI/CD 환경에서는 환경변수 사용, 로컬에서는 local.properties 사용
+            val keystoreFile = System.getenv("KEYSTORE_FILE") ?: properties.getProperty("KEYSTORE_FILE")
+            val keystorePassword = System.getenv("KEYSTORE_PASSWORD") ?: properties.getProperty("KEYSTORE_PASSWORD")
+            val keyAlias = System.getenv("KEY_ALIAS") ?: properties.getProperty("KEY_ALIAS", "phishing-key")
+            val keyPassword = System.getenv("KEY_PASSWORD") ?: properties.getProperty("KEY_PASSWORD")
+
+            if (keystoreFile != null && keystorePassword != null && keyPassword != null) {
+                storeFile = file(keystoreFile)
+                storePassword = keystorePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -77,6 +94,14 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // 프로덕션 서명 설정 사용 (ECDSA P-384)
+            // 환경변수가 없으면 debug 키로 폴백
+            signingConfig = if (signingConfigs.findByName("release")?.storeFile?.exists() == true) {
+                signingConfigs.getByName("release")
+            } else {
+                println("Warning: Release signing config not found, using debug key")
+                signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {
@@ -179,5 +204,17 @@ dependencies {
     
     // Wearable support (폰 → 워치 통신)
     implementation("com.google.android.gms:play-services-wearable:18.2.0")
-    
+}
+
+// Tasks for CI/CD to extract version information
+tasks.register("printVersionName") {
+    doLast {
+        println(android.defaultConfig.versionName)
+    }
+}
+
+tasks.register("printVersionCode") {
+    doLast {
+        println(android.defaultConfig.versionCode)
+    }
 }

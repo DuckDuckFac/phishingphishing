@@ -9,6 +9,8 @@ services:
     environment:
       - DOZZLE_BASE=/dozzle
       - DOZZLE_AUTH_PROVIDER=simple
+    ports:
+      - 8080:8080
     networks:
       - caddy-network
 

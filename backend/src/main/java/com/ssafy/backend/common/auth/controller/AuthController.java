@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "인증 API", description = "소셜 로그인, 로그아웃, 토큰 재발급 API")
 @Slf4j
 @RestController
+@RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
 public class AuthController {
 

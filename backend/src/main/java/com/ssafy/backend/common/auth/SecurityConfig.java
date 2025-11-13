@@ -44,6 +44,11 @@ public class SecurityConfig {
             "/v3/api-docs/**",
             "/api/v1/auth/**",
             "/api/v1/auth/mobile/**",
+            "/actuator/health",
+            "/actuator/prometheus",
+            "/actuator/metrics/**",
+            "/actuator/info",
+//            "/api/v1/simulation/**"
     };
 
     @Bean
@@ -85,14 +90,18 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
         // 안드로이드 앱 통신에서는 Origin을 와일드카드(*)로 설정해도 무방한 경우가 많습니다.
-        configuration.setAllowedOrigins(List.of("*"));
+        configuration.setAllowedOriginPatterns(List.of("*"));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         // Credentials는 true로 설정하면 특정 Origin을 명시해야 하므로, 여기서는 false가 더 적합할 수 있습니다.
-        // configuration.setAllowCredentials(true);
+        configuration.setAllowCredentials(true);
+        configuration.setExposedHeaders(List.of("Authorization"));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;
     }
 }
+
+
+
