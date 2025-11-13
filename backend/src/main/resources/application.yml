@@ -68,6 +68,11 @@ gms:
     key: ${GMS_API_KEY}
     model: ${GMS_API_MODEL}
 
+# Simulation API 연동을 위한 설정
+simulation:
+  api:
+    base-url: ${SIMULATION_API_BASE_URL}
+
 mobile:
   redirect-uri: ${MOBILE_REDIRECT_URI}
 

@@ -30,7 +30,7 @@ public class SwaggerConfig {
                 .description("Backend Server");
 
         // JWT 인증 처리를 위한 SecurityScheme 설정
-        String jwtSchemeName = "JWT Token";
+        String jwtSchemeName = "bearerAuth";
         SecurityRequirement securityRequirement = new SecurityRequirement().addList(jwtSchemeName);
         Components components = new Components()
                 .addSecuritySchemes(jwtSchemeName, new SecurityScheme()
@@ -44,5 +44,6 @@ public class SwaggerConfig {
                 .addServersItem(server)
                 .addSecurityItem(securityRequirement)
                 .components(components);
+
     }
 }

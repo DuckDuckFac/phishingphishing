@@ -11,6 +11,7 @@ simulation/
 ├── routers/
 │   └── simulation.py       # 엔드포인트: /test, /scenarios, /start, /message, /report
 ├── services/
+│   ├── checkpoints.py      # 학습을 위한 체크포인트/진행상황 관리 로직
 │   ├── scenario.py         # 시나리오 로딩/민감어 감지/폴백 응답
 │   ├── session.py          # 인메모리 세션 저장소
 │   └── gms.py              # GMS/OpenAI 호출 유틸
@@ -107,7 +108,12 @@ Content-Type: application/json
 }
 ```
 
-### 4. 리포트 조회
+### 4. 대화 히스토리 조회
+```
+GET /history/{session_id}
+
+
+### 5. 리포트 조회
 ```
 GET /report/{session_id}
 ```
