@@ -32,6 +32,8 @@ import kotlinx.coroutines.delay
 fun HomeScreen(
     onNavigateToDetectionHistory: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToCountermeasure: () -> Unit = {},
+    onNavigateToPhishingTypes: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -84,9 +86,9 @@ fun HomeScreen(
             
             // 하단 버튼들
             ActionButtons(
-                onResponsePlanClick = { /* 대처 방안 화면으로 이동 */ },
+                onResponsePlanClick = onNavigateToCountermeasure,
                 onSimulationClick = { /* 시뮬레이션 화면으로 이동 */ },
-                onCaseHistoryClick = { /* 피해 사례 화면으로 이동 */ },
+                onCaseHistoryClick = onNavigateToPhishingTypes,
                 modifier = Modifier.padding(bottom = 32.dp)
             )
         }

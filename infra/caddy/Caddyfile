@@ -20,7 +20,26 @@ k13b104.p.ssafy.io {
 		reverse_proxy dozzle:8080
 	}
 
+	# Grafana 모니터링 대시보드
+	handle /grafana* {
+		reverse_proxy grafana:3000
+	}
+
+	# APK 파일 직접 제공 (try_files 적용 안 함)
+	@apk path *.apk
+	handle @apk {
+		root * /srv/frontend
+		header {
+			Content-Type "application/vnd.android.package-archive"
+			Content-Disposition "attachment"
+		}
+		file_server
+	}
+
+	# 나머지 파일 및 SPA fallback
 	handle {
-		reverse_proxy whoami:80
+		root * /srv/frontend
+		file_server
+		try_files {path} /index.html
 	}
 }
