@@ -146,6 +146,7 @@ dependencies {
     
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
     
     // Whisper.cpp Android 라이브러리 (미리 컴파일된 버전)
     // TODO: 공식 whisper-android 라이브러리가 Maven에 배포되면 추가
@@ -175,5 +176,8 @@ dependencies {
     implementation("androidx.startup:startup-runtime:1.1.1")
 
     implementation("com.moizhassan.ffmpeg:ffmpeg-kit-16kb:6.0.0")
+    
+    // Wearable support (폰 → 워치 통신)
+    implementation("com.google.android.gms:play-services-wearable:18.2.0")
     
 }

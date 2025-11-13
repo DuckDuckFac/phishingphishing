@@ -26,3 +26,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "phishing"
 include(":app")
+include(":wear")
