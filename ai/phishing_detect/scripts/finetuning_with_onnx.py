@@ -29,7 +29,7 @@ tokenizer = AutoTokenizer.from_pretrained(base_model_id, trust_remote_code=True)
 tokenizer.pad_token = tokenizer.eos_token
 
 # 3. 데이터셋 준비
-dataset_file = "output_with_reasons.jsonl"
+dataset_file = "finetuning_dataset_gpt4_1_mini.jsonl"
 print(f"'{dataset_file}' 데이터셋을 로드합니다...")
 dataset = load_dataset("json", data_files=dataset_file, split="train")
 
