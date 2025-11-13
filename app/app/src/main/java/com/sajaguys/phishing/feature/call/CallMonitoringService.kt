@@ -125,6 +125,7 @@ class CallMonitoringService : Service() {
                 flow.collect { file ->
                     Log.d(TAG, "녹음 파일 감지됨: ${file.absolutePath}")
                     activeRecordingFile = file
+                    callRecordingManager.clearSnapshots()
                     startLiveSnapshots(file)
                     if (!isMonitoring && currentCallId != null) {
                         startRealtimeMonitoring(file, currentCallId!!)
@@ -170,18 +171,9 @@ class CallMonitoringService : Service() {
     private fun startLiveSnapshots(recordingFile: File) {
         snapshotJob?.cancel()
         snapshotJob = serviceScope.launch(Dispatchers.IO) {
-            var initialDelayPassed = false
             while (isActive) {
                 val fileSize = recordingFile.length()
-                if (!initialDelayPassed) {
-                    if (fileSize < MIN_SNAPSHOT_BYTES) {
-                        Log.d(TAG, "스냅샷 대기 중 - 파일 크기 ${fileSize} bytes")
-                        delay(SNAPSHOT_WAIT_INTERVAL_MS)
-                        continue
-                    }
-                    initialDelayPassed = true
-                }
-
+                Log.d(TAG, "스냅샷 루프 - 현재 크기: $fileSize bytes")
                 if (fileSize < MIN_SNAPSHOT_BYTES) {
                     Log.d(TAG, "스냅샷 건너뜀 - 최소 크기 미달 (${fileSize} < $MIN_SNAPSHOT_BYTES)")
                     delay(SNAPSHOT_INTERVAL_MS)
@@ -190,6 +182,7 @@ class CallMonitoringService : Service() {
 
                 try {
                     callRecordingManager.createLiveSnapshot(recordingFile)
+                    logLiveDir()
                 } catch (e: Exception) {
                     Log.e(TAG, "스냅샷 생성 실패", e)
                 }
@@ -271,10 +264,15 @@ class CallMonitoringService : Service() {
         }
     }
 
+    private fun logLiveDir() {
+        val liveDir = File(applicationContext.getExternalFilesDir(null), "call_recordings/live")
+        val files = liveDir.listFiles()?.joinToString { it.name + " (" + it.length() + " bytes)" }
+        Log.d(TAG, "스냅샷 디렉터리 상태: ${liveDir.absolutePath} files=$files")
+    }
+
     companion object {
         private const val TAG = "CallMonitoringService"
         private const val SNAPSHOT_INTERVAL_MS = 28_000L
-        private const val SNAPSHOT_WAIT_INTERVAL_MS = 1_000L
         private const val MIN_SNAPSHOT_BYTES = 64 * 1024 // 64KB 이상일 때부터 스냅샷 수행
         private const val ENABLE_REALTIME_ANALYSIS = false
     }

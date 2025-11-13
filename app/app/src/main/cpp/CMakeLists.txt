@@ -180,3 +180,131 @@ else()
     message(STATUS "⚠️  Building with dummy implementation")
 endif()
 
+
+# ============================================================
+# 🔹 untrunc: Android용 공유 라이브러리 빌드 설정
+#   - 소스 위치: ${CMAKE_CURRENT_SOURCE_DIR}/untrunc
+#   - 현재는 리눅스용과 동일한 소스셋을 사용
+#   - libav/*.a 는 Android NDK용으로 빌드되어 있어야 정상 링크 가능
+# ============================================================
+
+set(UNTRUNC_DIR "${CMAKE_CURRENT_LIST_DIR}/untrunc")
+
+if(EXISTS "${UNTRUNC_DIR}/main.cpp")
+    message(STATUS "✅ Found untrunc at: ${UNTRUNC_DIR}")
+
+    # 중복 실행 방지를 위한 글로벌 플래그
+    get_property(_untrunc_already_configured GLOBAL PROPERTY UNTRUNC_ANDROID_CONFIGURED SET)
+    if(_untrunc_already_configured)
+        message(STATUS "ℹ️ untrunc_android already configured, skipping duplicate add_library")
+    else()
+        # untrunc 소스 목록 (리눅스 빌드 로그 기준)
+        set(UNTRUNC_SOURCE_FILES
+            ${UNTRUNC_DIR}/main.cpp
+            ${UNTRUNC_DIR}/atom.cpp
+            ${UNTRUNC_DIR}/mp4.cpp
+            ${UNTRUNC_DIR}/file.cpp
+            ${UNTRUNC_DIR}/track.cpp
+            ${UNTRUNC_DIR}/log.cpp
+            ${UNTRUNC_DIR}/codec.cpp
+            ${UNTRUNC_DIR}/codec_rtp.cpp
+            ${UNTRUNC_DIR}/codec_avc1.cpp
+            ${UNTRUNC_DIR}/codec_mp4a.cpp
+            ${UNTRUNC_DIR}/codec_pcm.cpp
+            ${UNTRUNC_DIR}/codec_mbex.cpp
+            ${UNTRUNC_DIR}/codec_alac.cpp
+            ${UNTRUNC_DIR}/codecstats.cpp
+            ${UNTRUNC_DIR}/codec_unknown.cpp
+            ${UNTRUNC_DIR}/codec_text.cpp
+            ${UNTRUNC_DIR}/codec_tmcd.cpp
+            ${UNTRUNC_DIR}/codec_fdsc.cpp
+            ${UNTRUNC_DIR}/codec_apch.cpp
+            ${UNTRUNC_DIR}/codec_mijd.cpp
+            ${UNTRUNC_DIR}/codec_hev1.cpp
+            ${UNTRUNC_DIR}/codec_mp4v.cpp
+            ${UNTRUNC_DIR}/codec_gpmd.cpp
+            ${UNTRUNC_DIR}/codec_camm.cpp
+        )
+
+        # libav 위치 (untrunc/libav)
+        set(UNTRUNC_LIBAV_DIR "${UNTRUNC_DIR}/libav")
+
+        # 정적 라이브러리 존재 확인 (Android용 .a 필요)
+        if(NOT EXISTS "${UNTRUNC_LIBAV_DIR}/libavformat/libavformat.a")
+            message(FATAL_ERROR "untrunc: libavformat.a not found at: ${UNTRUNC_LIBAV_DIR}/libavformat")
+        endif()
+        if(NOT EXISTS "${UNTRUNC_LIBAV_DIR}/libavcodec/libavcodec.a")
+            message(FATAL_ERROR "untrunc: libavcodec.a not found at: ${UNTRUNC_LIBAV_DIR}/libavcodec")
+        endif()
+        if(NOT EXISTS "${UNTRUNC_LIBAV_DIR}/libavutil/libavutil.a")
+            message(FATAL_ERROR "untrunc: libavutil.a not found at: ${UNTRUNC_LIBAV_DIR}/libavutil")
+        endif()
+        if(NOT EXISTS "${UNTRUNC_LIBAV_DIR}/libavresample/libavresample.a")
+            message(FATAL_ERROR "untrunc: libavresample.a not found at: ${UNTRUNC_LIBAV_DIR}/libavresample")
+        endif()
+
+        # whisper 블록에서 LOG_LIB / ANDROID_LIB 이 잡혀있지 않을 수도 있으니 보강
+        if(NOT LOG_LIB)
+            find_library(LOG_LIB log)
+        endif()
+        if(NOT ANDROID_LIB)
+            find_library(ANDROID_LIB android)
+        endif()
+        # ffmpeg가 보통 필요로 하는 zlib
+        find_library(ZLIB_LIB z)
+
+        # ---- untrunc용 shared library 생성 ----
+        #  - 나중에 JNI에서 이 라이브러리를 로드해서 내부 함수를 호출하는 형태로 확장 가능
+        add_library(untrunc_android SHARED ${UNTRUNC_SOURCE_FILES})
+
+        # 컴파일 정의 (리눅스 빌드 옵션 맞추기)
+        target_compile_definitions(untrunc_android
+            PRIVATE
+                _FILE_OFFSET_BITS=64
+                VERBOSE
+                VERBOSE1
+        )
+
+        # 인클루드 경로
+        target_include_directories(untrunc_android PRIVATE
+            ${UNTRUNC_DIR}
+            ${UNTRUNC_LIBAV_DIR}
+            ${UNTRUNC_LIBAV_DIR}/libavcodec
+            ${UNTRUNC_LIBAV_DIR}/libavformat
+            ${UNTRUNC_LIBAV_DIR}/libavutil
+            ${UNTRUNC_LIBAV_DIR}/libavresample
+        )
+
+        # 라이브러리 링크
+        target_link_libraries(untrunc_android
+            ${LOG_LIB}
+            ${ANDROID_LIB}
+            ${ZLIB_LIB}
+
+            ${UNTRUNC_LIBAV_DIR}/libavformat/libavformat.a
+            ${UNTRUNC_LIBAV_DIR}/libavcodec/libavcodec.a
+            ${UNTRUNC_LIBAV_DIR}/libavutil/libavutil.a
+            ${UNTRUNC_LIBAV_DIR}/libavresample/libavresample.a
+        )
+
+        # gold -> lld 강제 (whisper와 동일 정책, 추가만 함)
+        foreach(prop IN ITEMS LINK_OPTIONS LINK_FLAGS INTERFACE_LINK_OPTIONS)
+            get_target_property(_val untrunc_android ${prop})
+            if(_val)
+                list(FILTER _val EXCLUDE REGEX "fuse-ld=gold")
+                foreach(_i RANGE 0 20)
+                    string(REPLACE "-fuse-ld=gold" "" _val "${_val}")
+                endforeach()
+                set_property(TARGET untrunc_android PROPERTY ${prop} "${_val}")
+            endif()
+        endforeach()
+        target_link_options(untrunc_android PRIVATE -fuse-ld=lld)
+
+        message(STATUS "✅ untrunc_android build configured successfully")
+        set_property(GLOBAL PROPERTY UNTRUNC_ANDROID_CONFIGURED TRUE)
+    endif()
+else()
+    message(WARNING "⚠️  untrunc not found at: ${UNTRUNC_DIR}")
+    message(WARNING "    Please put untrunc sources under that directory.")
+endif()
+

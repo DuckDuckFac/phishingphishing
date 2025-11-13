@@ -39,7 +39,7 @@ object RecordingSnapshotter {
             }
         }
 
-        val baseName = "${source.nameWithoutExtension}_snapshot"
+        val baseName = "${source.nameWithoutExtension}_${System.currentTimeMillis()}_${System.nanoTime()}_snapshot"
         val snapshot = File(workDir, "$baseName.src")
 
         Log.i("REC-TEST", "[snapshotAndFinalize] 시작")

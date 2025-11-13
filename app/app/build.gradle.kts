@@ -39,7 +39,7 @@ android {
         // BuildConfig 설정
         buildConfigField("String", "KAKAO_APP_KEY", "\"$kakaoKey\"")
         buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
-        
+
         // CMake 설정 (Whisper JNI)
         externalNativeBuild {
             cmake {
@@ -53,7 +53,7 @@ android {
                 )
             }
         }
-        
+
         ndk {
             // arm64-v8a만 빌드 (성능 최적화)
             abiFilters += listOf("arm64-v8a")
@@ -81,7 +81,7 @@ android {
         compose = true
         buildConfig = true // BuildConfig  생성
     }
-    
+
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -112,33 +112,32 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
-    
+
     // Notification support
-    
-    
+
     // ONNX Runtime for ML inference (Android AAR)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
-    
+
     // Room database
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     kapt("androidx.room:room-compiler:2.6.1")
-    
+
     // DataStore
     implementation("androidx.datastore:datastore-preferences:1.0.0")
-    
+
     // Hilt for dependency injection
     implementation("com.google.dagger:hilt-android:2.48")
     kapt("com.google.dagger:hilt-compiler:2.48")
     implementation("androidx.hilt:hilt-navigation-compose:1.1.0")
-    
+
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
-    
+
     // Whisper.cpp Android 라이브러리 (미리 컴파일된 버전)
     // TODO: 공식 whisper-android 라이브러리가 Maven에 배포되면 추가
     // 현재는 JNI를 직접 구현하거나, GitHub에서 AAR 파일 다운로드 필요
-    
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -158,10 +157,9 @@ dependencies {
 
     // --- Navigation / DataStore ---
     implementation("androidx.navigation:navigation-compose:2.7.6")
-    
+
     // App Startup
     implementation("androidx.startup:startup-runtime:1.1.1")
 
     implementation("com.moizhassan.ffmpeg:ffmpeg-kit-16kb:6.0.0")
-    
 }

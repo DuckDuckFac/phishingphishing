@@ -96,6 +96,14 @@
         <service
             android:name=".feature.call.CallMonitoringService"
             android:exported="false" />
+
+        <receiver
+            android:name=".feature.call.CallStateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

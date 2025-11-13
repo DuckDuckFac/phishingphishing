@@ -132,4 +132,15 @@ class CallRecordingManager @Inject constructor(
         }
         return directory
     }
+
+    suspend fun clearSnapshots() = withContext(Dispatchers.IO) {
+        val liveDir = File(context.getExternalFilesDir(null), "call_recordings/live")
+        if (liveDir.exists()) {
+            liveDir.listFiles()?.forEach { it.delete() }
+        }
+        val workDir = File(context.cacheDir, "call_snapshot_work")
+        if (workDir.exists()) {
+            workDir.listFiles()?.forEach { it.delete() }
+        }
+    }
 }
