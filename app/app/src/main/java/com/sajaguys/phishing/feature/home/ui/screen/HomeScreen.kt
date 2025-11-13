@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
 fun HomeScreen(
     onNavigateToDetectionHistory: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToSimulation: () -> Unit = {},
     onNavigateToCountermeasure: () -> Unit = {},
     onNavigateToPhishingTypes: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
@@ -87,7 +88,7 @@ fun HomeScreen(
             // 하단 버튼들
             ActionButtons(
                 onResponsePlanClick = onNavigateToCountermeasure,
-                onSimulationClick = { /* 시뮬레이션 화면으로 이동 */ },
+                onSimulationClick = onNavigateToSimulation,
                 onCaseHistoryClick = onNavigateToPhishingTypes,
                 modifier = Modifier.padding(bottom = 32.dp)
             )
