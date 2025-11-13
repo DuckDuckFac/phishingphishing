@@ -1,0 +1,42 @@
+# Prometheus Configuration
+global:
+  scrape_interval: 15s # 기본 스크랩 주기
+  evaluation_interval: 15s # 룰 평가 주기
+  external_labels:
+    cluster: 'phishing-production'
+    environment: 'production'
+
+# 알림 규칙 파일 설정
+rule_files:
+  # - "alerts/*.yml"
+
+# 스크랩 설정
+scrape_configs:
+  # Prometheus 자체 모니터링
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          service: 'prometheus'
+
+  # Blue-Green 배포 환경 - Blue
+  - job_name: 'phishing-backend-blue'
+    metrics_path: '/actuator/prometheus'
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['phishing-backend-blue:8080']
+        labels:
+          service: 'backend'
+          application: 'phishing-backend'
+          deployment: 'blue'
+
+  # Blue-Green 배포 환경 - Green
+  - job_name: 'phishing-backend-green'
+    metrics_path: '/actuator/prometheus'
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['phishing-backend-green:8080']
+        labels:
+          service: 'backend'
+          application: 'phishing-backend'
+          deployment: 'green'

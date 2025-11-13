@@ -1,0 +1,85 @@
+# 이 docker-compose 파일은 로컬 환경에서
+# 프로젝트를 빌드하고 실행하기 위해 사용됩니다.
+#
+# 실행 전, .env.local 파일에 실제 환경 변수 값을 설정해야 합니다.
+
+services:
+  # ==================================
+  # 백엔드 서비스 (phishing-backend)
+  # ==================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: phishing-backend-local
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env.local # .env.local 파일에서 환경 변수를 가져옵니다.
+    environment:
+      # .env.local의 값을 오버라이드하여 컨테이너 간 통신을 설정합니다.
+      MYSQL_URL: jdbc:mysql://mysql-db:3306/${MYSQL_DATABASE_NAME}
+      MONGO_DB_URL: mongodb://mongo-db:27017/${MONGO_DATABASE_NAME}
+      REDIS_HOST: redis-db
+      SPRING_PROFILES_ACTIVE: dev
+    depends_on:
+      - mysql-db
+      - mongo-db
+      - redis-db
+    networks:
+      - phishing-net
+
+  # ==================================
+  # 데이터베이스 서비스
+  # ==================================
+
+  # MySQL
+  mysql-db:
+    image: mysql:8.0.42
+    container_name: mysql-db-local
+    ports:
+      - "3306:3306"
+    env_file:
+      - .env.local
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE_NAME}
+      MYSQL_USER: ${MYSQL_USERNAME}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./backend/src/main/resources/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - phishing-net
+    restart: always
+
+  # MongoDB
+  mongo-db:
+    image: mongo:8.0.15
+    container_name: mongo-db-local
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - phishing-net
+    restart: always
+
+  # Redis
+  redis-db:
+    image: redis:8.2.2
+    container_name: redis-db-local
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    ports:
+      - "6379:6379"
+    networks:
+      - phishing-net
+    restart: always
+
+# 서비스들이 통신할 네트워크를 정의합니다.
+networks:
+  phishing-net:
+    driver: bridge
+
+# 데이터를 보존하기 위한 볼륨을 정의합니다.
+volumes:
+  mysql-data:
+  mongo-data:

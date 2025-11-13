@@ -147,6 +147,7 @@ fabric.properties
 
 # Package Files #
 *.jar
+!/**/gradle-wrapper.jar
 *.war
 *.nar
 *.ear
@@ -389,4 +390,23 @@ $RECYCLE.BIN/
 # Windows shortcuts
 *.lnk
 
+# IDE / Android Studio
+.idea/
+**/.idea/
+*.iml
+
+# Gradle & local
+.gradle/
+local.properties
 # End of https://www.toptal.com/developers/gitignore/api/node,java,intellij,visualstudiocode,macos,windows,linux,git,dotenv
+
+######################## STT ##########################3
+
+# STT 런타임/대용량
+ai/stt/models/
+ai/stt/input/
+ai/stt/work/
+ai/stt/output/
+
+# whisper.cpp build outputs
+ai/stt/whisper.cpp/build/

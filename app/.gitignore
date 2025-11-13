@@ -1,0 +1,35 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+/.idea/gradle.xml
+/.idea/vcs.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Cursor 에디터 관련 파일 무시
+.cursor/
+phishing.mdc
+
+# STT 관련 (용량이 큰 파일들)
+# Whisper 모델 파일 (75MB~465MB)
+app/src/main/assets/stt/*.bin
+
+# 음성 테스트 파일들
+app/src/main/assets/stt/*.wav
+
+# whisper.cpp 서브모듈 (전체 소스)
+app/src/main/assets/stt/whisper.cpp/
+
+# Onnx 모델 파일 (하위 디렉토리 포함)
+app/src/main/assets/models/**/*.onnx
+app/src/main/assets/models/**/*.json

@@ -1,0 +1,35 @@
+services:
+  # ==================================
+  # 백엔드 서비스 (phishing-backend)
+  # ==================================
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    container_name: phishing-backend-production
+    env_file:
+      - .env.production.local # Production environment variables
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+    networks:
+      - caddy-network
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    # Resource limits for production
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+
+networks:
+  caddy-network:
+    external: true

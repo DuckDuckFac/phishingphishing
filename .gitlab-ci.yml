@@ -1,0 +1,362 @@
+stages:
+  - test
+  - build
+  - deploy
+
+# ------------------------------
+# YAML Anchors for Reusable Configuration
+# ------------------------------
+.android-sdk-setup: &android-sdk-setup
+  - export ANDROID_HOME="${CI_PROJECT_DIR}/android-sdk-root"
+  - |
+    if [ ! -d "$ANDROID_HOME/cmdline-tools" ]; then
+      echo "Android SDK not found in cache, installing..."
+      install -d $ANDROID_HOME
+      wget --no-verbose --output-document=$ANDROID_HOME/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_SDK_TOOLS}_latest.zip
+      unzip -q -d "$ANDROID_HOME/cmdline-tools" "$ANDROID_HOME/cmdline-tools.zip"
+      mv -T "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/tools"
+      echo "Android SDK installed."
+    else
+      echo "Android SDK found in cache."
+    fi
+  - |
+    if [ ! -d "app/app/src/main/assets/stt/whisper.cpp" ]; then
+      echo "whisper.cpp not found in cache, cloning..."
+      mkdir -p app/app/src/main/assets/stt
+      git clone --branch v1.8.2 --recursive --depth 1 https://github.com/ggerganov/whisper.cpp.git app/app/src/main/assets/stt/whisper.cpp
+    else
+      echo "whisper.cpp found in cache."
+    fi
+  - export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/cmdline-tools/tools/bin
+  - sdkmanager --version
+  - yes | sdkmanager --licenses > /dev/null || true
+  - sdkmanager "platforms;android-${ANDROID_COMPILE_SDK}"
+  - sdkmanager "platform-tools"
+  - sdkmanager "build-tools;${ANDROID_BUILD_TOOLS}"
+
+# ------------------------------
+# Build Test for Merge Requests to dev Branch
+# ------------------------------
+backend-build-test:
+  stage: test
+  image:
+    name: moby/buildkit:rootless
+    entrypoint: [""]
+
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+    CACHE_IMAGE: ${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:cache
+
+  script:
+    - echo "Running build test for merge request..."
+    - echo "Configuring Docker credentials for cache registry..."
+    - mkdir -p ~/.docker
+    - AUTH=$(echo -n "${DOCKER_REGISTRY_USER}:${DOCKER_REGISTRY_PASSWORD}" | base64)
+    - echo "{\"auths\":{\"$DOCKER_REGISTRY_URL\":{\"auth\":\"$AUTH\"}}}" > ~/.docker/config.json
+    - |
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=./backend \
+        --local dockerfile=./backend \
+        --output type=local,dest=./build-output \
+        --export-cache type=registry,ref=${CACHE_IMAGE},mode=max \
+        --import-cache type=registry,ref=${CACHE_IMAGE}
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS =~ /BE/'
+      when: on_success
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS == ""'
+      when: on_success
+    - when: never
+
+# ------------------------------
+# Android Build Test for Merge Requests to dev Branch
+# ------------------------------
+android-build-test:
+  stage: test
+  image: eclipse-temurin:17-jdk-jammy
+
+  variables:
+    ANDROID_COMPILE_SDK: "35"
+    ANDROID_BUILD_TOOLS: "35.0.0"
+    ANDROID_SDK_TOOLS: "13114758"
+    # Set Gradle home to project directory for caching
+    GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+    # Prevent GitLab from deleting cached directories during git clean
+    GIT_CLEAN_FLAGS: -ffdx -e android-sdk-root/ -e .gradle/ -e app/app/src/main/assets/stt/
+
+  cache:
+    key: ${CI_PROJECT_ID}-android-sdk-${ANDROID_COMPILE_SDK}
+    paths:
+      - .gradle/
+      - android-sdk-root/
+      - app/app/src/main/assets/stt/whisper.cpp/
+
+  before_script:
+    - apt-get --quiet update --yes
+    - apt-get --quiet install --yes wget unzip git
+    - *android-sdk-setup
+
+  script:
+    - echo "Running android build test for merge request..."
+    - cd app
+    - chmod +x ./gradlew
+    # CI 환경 최적화: daemon 비활성화, 병렬 빌드, 빌드 캐시 활성화
+    - ./gradlew assembleDebug --no-daemon --parallel --build-cache
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS =~ /FE/'
+      when: on_success
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS == ""'
+      when: on_success
+    - when: never
+
+# ------------------------------
+# Build Backend Image
+# ------------------------------
+build-backend:
+  stage: build
+  image:
+    name: moby/buildkit:rootless
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+    CACHE_IMAGE: ${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:cache
+  script:
+    - echo "Configuring Docker credentials for custom registry..."
+    - mkdir -p ~/.docker
+    - AUTH=$(echo -n "${DOCKER_REGISTRY_USER}:${DOCKER_REGISTRY_PASSWORD}" | base64)
+    - echo "{\"auths\":{\"$DOCKER_REGISTRY_URL\":{\"auth\":\"$AUTH\"}}}" > ~/.docker/config.json
+    - echo "Building and pushing backend image with cache..."
+    - |
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=./backend \
+        --local dockerfile=./backend \
+        --output type=image,name=${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA},push=true \
+        --export-cache type=registry,ref=${CACHE_IMAGE},mode=max \
+        --import-cache type=registry,ref=${CACHE_IMAGE}
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success
+
+# ------------------------------
+# Build Android APK for Production
+# ------------------------------
+build-android:
+  stage: build
+  image: eclipse-temurin:17-jdk-jammy
+
+  variables:
+    ANDROID_COMPILE_SDK: "35"
+    ANDROID_BUILD_TOOLS: "35.0.0"
+    ANDROID_SDK_TOOLS: "13114758"
+    # Set Gradle home to project directory for caching
+    GRADLE_USER_HOME: "${CI_PROJECT_DIR}/.gradle"
+    # Prevent GitLab from deleting cached directories during git clean
+    GIT_CLEAN_FLAGS: -ffdx -e android-sdk-root/ -e .gradle/ -e app/app/src/main/assets/stt/
+
+  cache:
+    key: ${CI_PROJECT_ID}-android-sdk-${ANDROID_COMPILE_SDK}
+    paths:
+      - .gradle/
+      - android-sdk-root/
+      - app/app/src/main/assets/stt/whisper.cpp/
+
+  before_script:
+    - apt-get --quiet update --yes
+    - apt-get --quiet install --yes wget unzip git jq
+    - *android-sdk-setup
+    # 프로덕션 서명 키 설정
+    - |
+      if [ -n "$KEYSTORE_FILE_B64" ]; then
+        echo "Setting up release signing key..."
+        echo "$KEYSTORE_FILE_B64" | base64 -d > ${CI_PROJECT_DIR}/release-key.jks
+        export KEYSTORE_FILE="${CI_PROJECT_DIR}/release-key.jks"
+        export KEYSTORE_PASSWORD="${KEYSTORE_PASSWORD}"
+        export KEY_ALIAS="${KEY_ALIAS}"
+        export KEY_PASSWORD="${KEY_PASSWORD}"
+        echo "Release signing key configured successfully"
+      else
+        echo "Warning: KEYSTORE_FILE_B64 not set, will use debug signing"
+      fi
+
+  script:
+    - echo "Building Android release APK..."
+    - cd app
+    - chmod +x ./gradlew
+    # CI 환경 최적화: daemon 비활성화, 병렬 빌드, 빌드 캐시 활성화
+    - ./gradlew assembleRelease --no-daemon --parallel --build-cache
+    - cd ..
+
+    # Debug: Check what files were actually created
+    - echo "Checking build outputs:"
+    - find app/app/build/outputs/apk -type f -name "*.apk" || echo "No APK files found!"
+    - ls -lah app/app/build/outputs/apk/release/ || echo "Release directory not found!"
+
+    # Extract version info from gradle (disable configuration cache for these tasks)
+    - |
+      VERSION_NAME=$(cd app && ./gradlew -q printVersionName --no-configuration-cache | tail -n 1)
+      VERSION_CODE=$(cd app && ./gradlew -q printVersionCode --no-configuration-cache | tail -n 1)
+      echo "Version Name: $VERSION_NAME"
+      echo "Version Code: $VERSION_CODE"
+
+    # Create version-info.json
+    - |
+      cat > infra/frontend/public/version-info.json <<EOF
+      {
+        "versionName": "${VERSION_NAME}",
+        "versionCode": ${VERSION_CODE},
+        "buildDate": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+        "commitSha": "${CI_COMMIT_SHA}",
+        "changelog": [
+          {
+            "type": "feature",
+            "message": "최신 버전 배포"
+          }
+        ]
+      }
+      EOF
+
+    # Copy APK to frontend public directory with versioned name
+    - |
+      APK_NAME="PhishingPhishing-v${VERSION_NAME}-${VERSION_CODE}.apk"
+      echo "APK filename: ${APK_NAME}"
+      cp app/app/build/outputs/apk/release/app-release.apk "infra/frontend/public/${APK_NAME}"
+
+      # Create symlink for latest version (app.apk always points to latest)
+      cd infra/frontend/public
+      ln -sf "${APK_NAME}" app.apk
+      cd ../../..
+
+      echo "APK files:"
+      ls -lh infra/frontend/public/*.apk
+
+  artifacts:
+    paths:
+      - infra/frontend/public/*.apk
+      - infra/frontend/public/version-info.json
+    expire_in: 30 days
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success
+
+# ------------------------------
+# Deploy Frontend to Production
+# ------------------------------
+deploy-frontend:
+  stage: deploy
+  image: alpine:latest
+  dependencies:
+    - build-android
+
+  before_script:
+    - apk add --no-cache openssh-client bash coreutils rsync
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    # SSH 보안 강화: known_hosts 사용
+    - |
+      if [ -n "$SSH_KNOWN_HOSTS" ]; then
+        echo "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+        chmod 644 ~/.ssh/known_hosts
+      else
+        echo "Warning: SSH_KNOWN_HOSTS not set, using StrictHostKeyChecking=accept-new"
+        echo -e "Host *\n\tStrictHostKeyChecking accept-new\n\n" > ~/.ssh/config
+      fi
+
+  script:
+    - echo "Deploying APK and version info to server..."
+    - |
+      # Create frontend directory on server if it doesn't exist
+      ssh ${SSH_USER}@${SSH_HOST} "mkdir -p ${DEPLOY_PATH}/infra/frontend/public"
+
+      # APK와 version-info.json만 전송 (HTML/CSS/JS는 Git으로 관리)
+      echo "Transferring APK files..."
+      rsync -avz --checksum --progress \
+        infra/frontend/public/*.apk \
+        ${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/infra/frontend/public/
+
+      echo "Transferring version info..."
+      rsync -avz --checksum --progress \
+        infra/frontend/public/version-info.json \
+        ${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/infra/frontend/public/
+
+      # 전송 검증
+      echo "Verifying transferred files..."
+      ssh ${SSH_USER}@${SSH_HOST} "ls -lh ${DEPLOY_PATH}/infra/frontend/public/*.apk ${DEPLOY_PATH}/infra/frontend/public/version-info.json"
+
+      echo "Frontend APK and version info deployed successfully!"
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success
+
+# ------------------------------
+# Deploy Backend to Production
+# ------------------------------
+deploy-backend:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache openssh-client bash coreutils
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    # SSH 보안 강화: known_hosts 사용
+    - |
+      if [ -n "$SSH_KNOWN_HOSTS" ]; then
+        echo "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+        chmod 644 ~/.ssh/known_hosts
+      else
+        echo "Warning: SSH_KNOWN_HOSTS not set, using StrictHostKeyChecking=accept-new"
+        echo -e "Host *\n\tStrictHostKeyChecking accept-new\n\n" > ~/.ssh/config
+      fi
+  script:
+    - echo "Connecting to server to deploy..."
+    - |
+      printf '%s' "$PRODUCTION_ENV_FILE_B64" | base64 -d | ssh ${SSH_USER}@${SSH_HOST} "
+        set -e
+        echo '--- Transferring environment file ---'
+        cat > ${DEPLOY_PATH}/infra/deployment/.env.production.local
+
+        echo '--- Updating repository on server ---'
+        cd ${DEPLOY_PATH}
+
+        # Detect current active environment (blue or green)
+        if grep -q 'phishing-backend-blue' infra/caddy/Caddyfile; then
+          CURRENT_ACTIVE='blue'
+        else
+          CURRENT_ACTIVE='green'
+        fi
+        echo \"Current active environment: \${CURRENT_ACTIVE}\"
+
+        git fetch origin
+        git checkout -f ${CI_COMMIT_SHA}
+
+        # Apply current active environment to new Caddyfile
+        if [ \"\$CURRENT_ACTIVE\" = \"blue\" ]; then
+          sed -i 's/phishing-backend-green/phishing-backend-blue/g' infra/caddy/Caddyfile
+        else
+          sed -i 's/phishing-backend-blue/phishing-backend-green/g' infra/caddy/Caddyfile
+        fi
+
+        echo '--- Repository updated ---'
+
+        echo '--- Executing deployment script ---'
+        export BACKEND_IMAGE_NAME=${BACKEND_IMAGE_NAME}
+        export CI_COMMIT_SHA=${CI_COMMIT_SHA}
+        export DEPLOY_PATH=${DEPLOY_PATH}
+        export DOCKER_REGISTRY_URL=${DOCKER_REGISTRY_URL}
+        export DOCKER_REGISTRY_USER=${DOCKER_REGISTRY_USER}
+        export DOCKER_REGISTRY_PASSWORD=${DOCKER_REGISTRY_PASSWORD}
+        bash ${DEPLOY_PATH}/infra/deployment/deploy.sh
+      "
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success

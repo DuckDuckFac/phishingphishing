@@ -1,0 +1,25 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+      - "127.0.0.1:2019:2019"  # Admin API (localhost only)
+    networks:
+      - caddy-network
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+      - ../frontend/public:/srv/frontend:ro
+
+networks:
+  caddy-network:
+    name: caddy-network
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:

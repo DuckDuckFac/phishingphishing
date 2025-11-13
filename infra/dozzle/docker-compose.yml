@@ -1,0 +1,19 @@
+services:
+  dozzle:
+    image: amir20/dozzle:latest
+    container_name: dozzle
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock     
+      - ./dozzle-data:/data 
+    restart: unless-stopped
+    environment:
+      - DOZZLE_BASE=/dozzle
+      - DOZZLE_AUTH_PROVIDER=simple
+    ports:
+      - 8080:8080
+    networks:
+      - caddy-network
+
+networks:
+  caddy-network:
+    external: true
