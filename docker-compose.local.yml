@@ -22,12 +22,38 @@ services:
       MONGO_DB_URL: mongodb://mongo-db:27017/${MONGO_DATABASE_NAME}
       REDIS_HOST: redis-db
       SPRING_PROFILES_ACTIVE: dev
+      SIMULATION_API_BASE_URL: http://ai:8000
+      BACKEND_BASE_URL: http://localhost:8080
     depends_on:
       - mysql-db
       - mongo-db
       - redis-db
+      - ai
     networks:
       - phishing-net
+
+  # ==================================
+  # AI 서비스 (phishing-ai)
+  # ==================================
+  ai:
+    build:
+      context: ./ai/simulation
+      dockerfile: Dockerfile
+    container_name: phishing-ai-local
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.local
+    environment:
+      # Redis 연결 설정 (.env.local의 값을 오버라이드)
+      AI_REDIS_HOST: redis-db
+      AI_REDIS_PORT: 6379
+      AI_REDIS_PASSWORD: ${REDIS_PASSWORD}
+    depends_on:
+      - redis-db
+    networks:
+      - phishing-net
+    restart: always
 
   # ==================================
   # 데이터베이스 서비스
