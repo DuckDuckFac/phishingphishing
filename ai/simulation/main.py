@@ -29,6 +29,13 @@ app.include_router(simulation_router)
 app.include_router(redis_router)
 
 
+# Health check endpoint for container orchestration
+@app.get("/health")
+async def health_check():
+    """Health check endpoint for monitoring and load balancers."""
+    return {"status": "healthy", "service": "phishing-simulation-api"}
+
+
 if __name__ == "__main__":
     import uvicorn
 
