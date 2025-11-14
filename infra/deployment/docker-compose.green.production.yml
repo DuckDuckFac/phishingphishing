@@ -6,7 +6,7 @@ services:
       - .env.production.local
     environment:
       SPRING_PROFILES_ACTIVE: prod
-      SIMULATION_URL: http://simulation-green:8000
+      SIMULATION_API_BASE_URL: http://simulation-green:8000
     networks:
       - caddy-network
     restart: always
