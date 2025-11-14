@@ -6,6 +6,7 @@ services:
       - .env.production.local
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      SIMULATION_URL: http://simulation-green:8000
     networks:
       - caddy-network
     restart: always
@@ -19,10 +20,39 @@ services:
       resources:
         limits:
           memory: 1G
-          cpus: '0.5'
+          cpus: "0.5"
         reservations:
           memory: 512M
-          cpus: '0.25'
+          cpus: "0.25"
+
+  simulation-green:
+    image: ${SIMULATION_IMAGE}
+    container_name: phishing-simulation-green
+    env_file:
+      - .env.production.local
+    networks:
+      - caddy-network
+    restart: always
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+        reservations:
+          memory: 256M
+          cpus: "0.25"
 
 networks:
   caddy-network:
