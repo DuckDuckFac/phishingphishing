@@ -19,8 +19,11 @@ import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
 import com.sajaguys.phishing.feature.phishingtypes.ui.screen.PhishingTypesRoute
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
 import com.sajaguys.phishing.feature.settings.ui.screen.SettingsRoute
+import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationChatRoute
+import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationConsentRoute
 import com.sajaguys.phishing.feature.stt.ui.screen.SttScreen
 import com.sajaguys.phishing.feature.test.TestRealtimeRoute
+import com.sajaguys.phishing.feature.test.WearTestScreen
 
 /**
  * 앱의 네비게이션을 관리하는 NavHost
@@ -47,6 +50,9 @@ fun AppNavHost() {
                 },
                 onTestRealtime = {
                     navController.navigate("realtime-test")
+                },
+                onTestWear = {
+                    navController.navigate("wear-test")
                 },
                 onLogin = { 
                     navController.navigate("login") 
@@ -93,6 +99,10 @@ fun AppNavHost() {
             TestRealtimeRoute()
         }
         
+        composable("wear-test") {
+            WearTestScreen()
+        }
+        
         composable("home") {
             HomeScreen(
                 onNavigateToDetectionHistory = {
@@ -100,6 +110,9 @@ fun AppNavHost() {
                 },
                 onNavigateToSettings = {
                     navController.navigate("settings")
+                },
+                onNavigateToSimulation = {
+                    navController.navigate("simulation-consent")
                 },
                 onNavigateToCountermeasure = {
                     navController.navigate("countermeasure")
@@ -152,6 +165,27 @@ fun AppNavHost() {
             val detectionId = backStackEntry.arguments?.getString("detectionId") ?: ""
             DetectionReportScreen(
                 detectionId = detectionId,
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        composable("simulation-consent") {
+            SimulationConsentRoute(
+                onStartSimulation = {
+                    navController.navigate("simulation-chat") {
+                        popUpTo("simulation-consent") { inclusive = true }
+                    }
+                },
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+        
+        composable("simulation-chat") {
+            SimulationChatRoute(
                 onBackClick = {
                     navController.popBackStack()
                 }

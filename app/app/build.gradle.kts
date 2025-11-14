@@ -53,10 +53,19 @@ android {
                 )
             }
         }
-        
-        ndk {
-            // arm64-v8a만 빌드 (성능 최적화)
-            abiFilters += listOf("arm64-v8a")
+    }
+    
+    // ✅ Flavor 분리: 에뮬레이터(x86_64) / 실기기(arm64-v8a)
+    flavorDimensions += "target"
+    
+    productFlavors {
+        create("emu") {
+            dimension = "target"
+            ndk { abiFilters += listOf("x86_64") }       // 에뮬레이터용
+        }
+        create("device") {
+            dimension = "target"
+            ndk { abiFilters += listOf("arm64-v8a") }    // 실기기용
         }
     }
 
@@ -118,6 +127,9 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        jniLibs {
+            useLegacyPackaging = false
+        }
     }
 }
 
@@ -159,6 +171,7 @@ dependencies {
     
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
     
     // Whisper.cpp Android 라이브러리 (미리 컴파일된 버전)
     // TODO: 공식 whisper-android 라이브러리가 Maven에 배포되면 추가
@@ -188,7 +201,9 @@ dependencies {
     implementation("androidx.startup:startup-runtime:1.1.1")
 
     implementation("com.moizhassan.ffmpeg:ffmpeg-kit-16kb:6.0.0")
-
+    
+    // Wearable support (폰 → 워치 통신)
+    implementation("com.google.android.gms:play-services-wearable:18.2.0")
 }
 
 // Tasks for CI/CD to extract version information
