@@ -41,6 +41,7 @@ class SimulationViewModel @Inject constructor(
             is SimulationUiEvent.ResetConversation -> resetConversation()
             is SimulationUiEvent.ConsentGiven -> giveConsent()
             is SimulationUiEvent.StartSimulation -> startSimulation()
+            is SimulationUiEvent.StartSimulationWithOpeningLines -> startSimulationWithOpeningLines(event.openingLines)
         }
     }
     
@@ -57,6 +58,22 @@ class SimulationViewModel @Inject constructor(
             // 시뮬레이션 시작 시 초기 메시지 자동 전송
             delay(500)
             sendInitialMessage()
+        }
+    }
+    
+    private fun startSimulationWithOpeningLines(openingLines: String) {
+        viewModelScope.launch {
+            // opening_lines를 첫 메시지로 표시
+            if (openingLines.isNotEmpty()) {
+                val openingMessage = ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    text = openingLines,
+                    isUser = false,
+                    createdAt = Instant.now(),
+                    turnCount = 0
+                )
+                addMessageWithTypingEffect(openingMessage)
+            }
         }
     }
     

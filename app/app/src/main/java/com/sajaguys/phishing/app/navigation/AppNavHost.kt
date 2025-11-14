@@ -1,6 +1,7 @@
 package com.sajaguys.phishing.app.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -33,9 +34,23 @@ fun AppNavHost() {
     val navController = rememberNavController()
     val session = rememberSessionState()
     
+    // 세션 상태가 변경되면 자동으로 네비게이션
+    LaunchedEffect(session.isLoggedIn) {
+        val currentRoute = navController.currentBackStackEntry?.destination?.route
+        if (session.isLoggedIn && currentRoute == "welcome") {
+            navController.navigate("home") {
+                popUpTo("welcome") { inclusive = true }
+            }
+        } else if (!session.isLoggedIn && currentRoute == "home") {
+            navController.navigate("welcome") {
+                popUpTo("home") { inclusive = true }
+            }
+        }
+    }
+    
     NavHost(
         navController = navController,
-        startDestination = if (session.isLoggedIn) "home" else "welcome"
+        startDestination = "welcome" // 항상 welcome부터 시작
     ) {
         composable("welcome") {
             WelcomeScreen(
@@ -173,8 +188,13 @@ fun AppNavHost() {
         
         composable("simulation-consent") {
             SimulationConsentRoute(
-                onStartSimulation = {
-                    navController.navigate("simulation-chat") {
+                onStartSimulation = { sessionId, openingLines ->
+                    // Base64 인코딩하여 전달 (URL 안전)
+                    val encodedOpeningLines = android.util.Base64.encodeToString(
+                        openingLines.toByteArray(Charsets.UTF_8),
+                        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP
+                    )
+                    navController.navigate("simulation-chat/$sessionId/$encodedOpeningLines") {
                         popUpTo("simulation-consent") { inclusive = true }
                     }
                 },
@@ -184,8 +204,21 @@ fun AppNavHost() {
             )
         }
         
-        composable("simulation-chat") {
+        composable("simulation-chat/{sessionId}/{openingLines}") { backStackEntry ->
+            val sessionId = backStackEntry.arguments?.getString("sessionId") ?: ""
+            val encodedOpeningLines = backStackEntry.arguments?.getString("openingLines") ?: ""
+            val openingLines = try {
+                String(
+                    android.util.Base64.decode(encodedOpeningLines, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP),
+                    Charsets.UTF_8
+                )
+            } catch (e: Exception) {
+                ""
+            }
+            
             SimulationChatRoute(
+                sessionId = sessionId,
+                openingLines = openingLines,
                 onBackClick = {
                     navController.popBackStack()
                 }

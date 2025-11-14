@@ -5,7 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.*
@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.sajaguys.phishing.feature.simulation.viewmodel.SimulationConsentViewModel
 import com.sajaguys.phishing.ui.theme.BlueNormal
 
 /**
@@ -24,7 +26,7 @@ import com.sajaguys.phishing.ui.theme.BlueNormal
  */
 @Composable
 fun SimulationConsentRoute(
-    onStartSimulation: () -> Unit,
+    onStartSimulation: (String, String) -> Unit, // sessionId, openingLines를 받음
     onBackClick: () -> Unit
 ) {
     SimulationConsentScreen(
@@ -40,9 +42,12 @@ fun SimulationConsentRoute(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SimulationConsentScreen(
-    onStartSimulation: () -> Unit,
-    onBackClick: () -> Unit
+    onStartSimulation: (String, String) -> Unit, // sessionId, openingLines
+    onBackClick: () -> Unit,
+    viewModel: SimulationConsentViewModel = hiltViewModel()
 ) {
+    val uiState by viewModel.uiState.collectAsState()
+    
     Scaffold(
         topBar = {
             TopAppBar(
@@ -55,7 +60,7 @@ fun SimulationConsentScreen(
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(
-                            imageVector = Icons.Default.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "뒤로 가기"
                         )
                     }
@@ -67,7 +72,20 @@ fun SimulationConsentScreen(
         }
     ) { paddingValues ->
         SimulationConsentContent(
-            onStartSimulation = onStartSimulation,
+            uiState = uiState,
+            onScenarioClick = { scenario ->
+                viewModel.selectScenario(scenario)
+                viewModel.startSimulation(
+                    scenarioId = scenario.id,
+                    onSuccess = { sessionId, openingLines ->
+                        onStartSimulation(sessionId, openingLines)
+                    },
+                    onError = { error ->
+                        // 에러는 UI 상태에 저장되어 표시됨
+                    }
+                )
+            },
+            onRetry = { viewModel.retryLoadScenarios() },
             modifier = Modifier.padding(paddingValues)
         )
     }
@@ -79,43 +97,131 @@ fun SimulationConsentScreen(
  */
 @Composable
 fun SimulationConsentContent(
-    onStartSimulation: () -> Unit,
+    uiState: com.sajaguys.phishing.feature.simulation.viewmodel.SimulationConsentUiState,
+    onScenarioClick: (com.sajaguys.phishing.data.model.ScenarioItem) -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.White)
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 기관 사칭형 카드 (활성화)
-        SimulationCategoryCard(
-            title = "기관 사칭형",
-            icon = Icons.Default.AccountBalance,
-            isEnabled = true,
-            onClick = onStartSimulation,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 24.dp)
-        )
-        
-        // 가족 사칭형 카드 (비활성화)
-        SimulationCategoryCard(
-            title = "가족 사칭형",
-            icon = Icons.Default.People,
-            isEnabled = false,
-            onClick = { },
-            modifier = Modifier.fillMaxWidth()
-        )
+        when {
+            uiState.isLoading -> {
+                // 로딩 중
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+            
+            uiState.error != null -> {
+                // 에러 표시
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = uiState.error,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 16.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = onRetry,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BlueNormal
+                        )
+                    ) {
+                        Text("다시 시도")
+                    }
+                }
+            }
+            
+            uiState.startError != null -> {
+                // 시뮬레이션 시작 에러 표시
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = uiState.startError,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 16.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            }
+            
+            uiState.scenarios.isEmpty() -> {
+                // 시나리오 없음
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "사용 가능한 시나리오가 없습니다",
+                        fontSize = 16.sp,
+                        color = Color.Gray
+                    )
+                }
+            }
+            
+            else -> {
+                // 시나리오 목록 표시
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    uiState.scenarios.forEachIndexed { index, scenario ->
+                        SimulationCategoryCard(
+                            title = scenario.title,
+                            summary = scenario.summary,
+                            icon = getIconForScenario(scenario),
+                            isEnabled = !uiState.isStarting,
+                            isLoading = uiState.isStarting && uiState.selectedScenario?.id == scenario.id,
+                            onClick = { onScenarioClick(scenario) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 시나리오에 따라 아이콘 반환
+ */
+private fun getIconForScenario(scenario: com.sajaguys.phishing.data.model.ScenarioItem): androidx.compose.ui.graphics.vector.ImageVector {
+    // 시나리오 제목이나 ID에 따라 아이콘 결정
+    return when {
+        scenario.title.contains("기관") || scenario.id.contains("institution") -> Icons.Default.AccountBalance
+        scenario.title.contains("가족") || scenario.id.contains("family") -> Icons.Default.People
+        else -> Icons.Default.AccountBalance // 기본값
     }
 }
 
 @Composable
 private fun SimulationCategoryCard(
     title: String,
+    summary: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     isEnabled: Boolean,
+    isLoading: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -159,12 +265,23 @@ private fun SimulationCategoryCard(
                 color = textColor
             )
             
+            // 요약
+            if (summary.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = summary,
+                    fontSize = 14.sp,
+                    color = textColor.copy(alpha = 0.7f),
+                    lineHeight = 20.sp
+                )
+            }
+            
             Spacer(modifier = Modifier.height(24.dp))
             
             // 체험 시작하기 버튼
             Button(
                 onClick = onClick,
-                enabled = isEnabled,
+                enabled = isEnabled && !isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
@@ -174,12 +291,20 @@ private fun SimulationCategoryCard(
                     disabledContainerColor = Color(0xFF9E9E9E)
                 )
             ) {
-                Text(
-                    text = "체험 시작하기",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text(
+                        text = "체험 시작하기",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
             }
         }
     }

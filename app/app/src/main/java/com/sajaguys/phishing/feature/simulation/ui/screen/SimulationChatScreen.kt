@@ -34,6 +34,8 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun SimulationChatRoute(
+    sessionId: String,
+    openingLines: String,
     onBackClick: () -> Unit,
     viewModel: SimulationViewModel = hiltViewModel()
 ) {
@@ -42,9 +44,9 @@ fun SimulationChatRoute(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     
-    // 초기 시작
-    LaunchedEffect(Unit) {
-        viewModel.onEvent(SimulationUiEvent.StartSimulation)
+    // 초기 시작 - opening_lines를 첫 메시지로 표시
+    LaunchedEffect(sessionId, openingLines) {
+        viewModel.onEvent(SimulationUiEvent.StartSimulationWithOpeningLines(openingLines))
     }
     
     // UiEffect 처리

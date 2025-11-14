@@ -28,5 +28,10 @@ sealed interface SimulationUiEvent {
      * 시뮬레이션 시작
      */
     data object StartSimulation : SimulationUiEvent
+    
+    /**
+     * 시뮬레이션 시작 (opening_lines 포함)
+     */
+    data class StartSimulationWithOpeningLines(val openingLines: String) : SimulationUiEvent
 }
 
