@@ -12,6 +12,9 @@ plugins {
 android {
     namespace = "com.sajaguys.phishing"
     compileSdk = 35
+    
+    // NDK 버전 명시적 지정 (25로 다운그레이드)
+    ndkVersion = "25.2.9519653"
 
     // local.properties 읽기
     val properties = Properties()

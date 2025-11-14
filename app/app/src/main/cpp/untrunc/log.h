@@ -1,6 +1,8 @@
 #ifndef LOG_H
 #define LOG_H
 
+// Android NDK compatibility: include this FIRST
+#include "android_compat.h"
 #include <iostream>
 #include <string>
 

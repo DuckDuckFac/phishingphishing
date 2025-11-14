@@ -2,7 +2,7 @@
 #include "log.h"
 #include <string.h>
 #include "avlog.h"
-
+#include "ffmpeg_compat.h"
 #include <iostream>
 using namespace std;
 //#include <get_bits.h>

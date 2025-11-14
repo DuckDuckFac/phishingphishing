@@ -17,6 +17,144 @@ object RecordingFinalizer {
 
     enum class AudioFmt { AAC_ADTS, AMR_NB, AMR_WB, WAV, MP3, UNKNOWN }
 
+    /**
+     * untrunc을 사용하여 깨진 녹음 파일 복구
+     * @param brokenFile 깨진/truncated 파일
+     * @param referenceFile 정상적인 레퍼런스 파일 (같은 앱에서 녹화한 정상 파일)
+     * @param outDir 출력 디렉토리
+     * @return 복구된 파일, 실패 시 null
+     */
+    fun repairWithUntrunc(
+        brokenFile: File,
+        referenceFile: File,
+        outDir: File
+    ): File? {
+        Log.i("RecordingFinalizer", "=== untrunc 복구 시작 ===")
+        Log.i("RecordingFinalizer", "깨진 파일: ${brokenFile.absolutePath}")
+        Log.i("RecordingFinalizer", "  - 존재: ${brokenFile.exists()}")
+        Log.i("RecordingFinalizer", "  - 파일: ${brokenFile.isFile}")
+        Log.i("RecordingFinalizer", "  - 크기: ${brokenFile.length()} bytes")
+        Log.i("RecordingFinalizer", "  - 읽기 가능: ${brokenFile.canRead()}")
+        
+        Log.i("RecordingFinalizer", "레퍼런스 파일: ${referenceFile.absolutePath}")
+        Log.i("RecordingFinalizer", "  - 존재: ${referenceFile.exists()}")
+        Log.i("RecordingFinalizer", "  - 파일: ${referenceFile.isFile}")
+        Log.i("RecordingFinalizer", "  - 크기: ${referenceFile.length()} bytes")
+        Log.i("RecordingFinalizer", "  - 읽기 가능: ${referenceFile.canRead()}")
+        
+        return try {
+            // 입력 파일 검증
+            if (!brokenFile.exists()) {
+                Log.e("RecordingFinalizer", "❌ 깨진 파일이 존재하지 않음: ${brokenFile.absolutePath}")
+                return null
+            }
+            if (!brokenFile.isFile) {
+                Log.e("RecordingFinalizer", "❌ 깨진 파일이 파일이 아님: ${brokenFile.absolutePath}")
+                return null
+            }
+            if (brokenFile.length() == 0L) {
+                Log.e("RecordingFinalizer", "❌ 깨진 파일 크기가 0: ${brokenFile.absolutePath}")
+                return null
+            }
+            if (!brokenFile.canRead()) {
+                Log.e("RecordingFinalizer", "❌ 깨진 파일을 읽을 수 없음: ${brokenFile.absolutePath}")
+                return null
+            }
+            
+            if (!referenceFile.exists()) {
+                Log.e("RecordingFinalizer", "❌ 레퍼런스 파일이 존재하지 않음: ${referenceFile.absolutePath}")
+                return null
+            }
+            if (!referenceFile.isFile) {
+                Log.e("RecordingFinalizer", "❌ 레퍼런스 파일이 파일이 아님: ${referenceFile.absolutePath}")
+                return null
+            }
+            if (referenceFile.length() == 0L) {
+                Log.e("RecordingFinalizer", "❌ 레퍼런스 파일 크기가 0: ${referenceFile.absolutePath}")
+                return null
+            }
+            if (!referenceFile.canRead()) {
+                Log.e("RecordingFinalizer", "❌ 레퍼런스 파일을 읽을 수 없음: ${referenceFile.absolutePath}")
+                return null
+            }
+            
+            // 출력 디렉토리 생성
+            if (!outDir.exists()) {
+                Log.i("RecordingFinalizer", "출력 디렉토리 생성: ${outDir.absolutePath}")
+                if (!outDir.mkdirs()) {
+                    Log.e("RecordingFinalizer", "❌ 출력 디렉토리 생성 실패: ${outDir.absolutePath}")
+                    return null
+                }
+            }
+
+            val outputFile = File(outDir, brokenFile.nameWithoutExtension + "_repaired.m4a")
+            Log.i("RecordingFinalizer", "출력 파일: ${outputFile.absolutePath}")
+            
+            // 기존 출력 파일 삭제 (있으면)
+            if (outputFile.exists()) {
+                Log.i("RecordingFinalizer", "기존 출력 파일 삭제: ${outputFile.absolutePath}")
+                if (!outputFile.delete()) {
+                    Log.w("RecordingFinalizer", "⚠️ 기존 출력 파일 삭제 실패 (계속 진행)")
+                }
+            }
+            
+            Log.i("RecordingFinalizer", "untrunc 복구 호출 시작...")
+            Log.i("RecordingFinalizer", "  - 레퍼런스: ${referenceFile.absolutePath}")
+            Log.i("RecordingFinalizer", "  - 깨진 파일: ${brokenFile.absolutePath}")
+            Log.i("RecordingFinalizer", "  - 출력: ${outputFile.absolutePath}")
+            
+            val success = UntruncContext.repairRecording(
+                referenceFile = referenceFile.absolutePath,
+                brokenFile = brokenFile.absolutePath,
+                outputFile = outputFile.absolutePath
+            )
+            
+            Log.i("RecordingFinalizer", "untrunc 복구 호출 완료, 결과: $success")
+            
+            // 결과 확인
+            if (!outputFile.exists()) {
+                Log.e("RecordingFinalizer", "❌ 출력 파일이 생성되지 않음: ${outputFile.absolutePath}")
+                return null
+            }
+            
+            val outputSize = outputFile.length()
+            Log.i("RecordingFinalizer", "출력 파일 크기: $outputSize bytes")
+            
+            if (outputSize == 0L) {
+                Log.e("RecordingFinalizer", "❌ 출력 파일 크기가 0: ${outputFile.absolutePath}")
+                return null
+            }
+            
+            if (success) {
+                Log.i("RecordingFinalizer", "✅ Untrunc repair succeeded: ${outputFile.absolutePath}, size=$outputSize bytes")
+                return outputFile
+            } else {
+                Log.w("RecordingFinalizer", "⚠️ Untrunc repair returned false, but file exists: ${outputFile.absolutePath}, size=$outputSize bytes")
+                // 파일이 존재하고 크기가 0이 아니면 일단 반환 (검증은 나중에)
+                return outputFile
+            }
+        } catch (e: UnsatisfiedLinkError) {
+            Log.e("RecordingFinalizer", "❌ Untrunc native library not loaded", e)
+            Log.e("RecordingFinalizer", "라이브러리 로드 실패 - libuntrunc.so가 jniLibs에 있는지 확인하세요")
+            e.printStackTrace()
+            null
+        } catch (e: Exception) {
+            Log.e("RecordingFinalizer", "❌ Untrunc repair exception", e)
+            Log.e("RecordingFinalizer", "예외 타입: ${e.javaClass.name}")
+            Log.e("RecordingFinalizer", "예외 메시지: ${e.message}")
+            e.printStackTrace()
+            null
+        } catch (e: Throwable) {
+            Log.e("RecordingFinalizer", "❌ Untrunc repair fatal error", e)
+            Log.e("RecordingFinalizer", "치명적 오류 타입: ${e.javaClass.name}")
+            Log.e("RecordingFinalizer", "치명적 오류 메시지: ${e.message}")
+            e.printStackTrace()
+            null
+        } finally {
+            Log.i("RecordingFinalizer", "=== untrunc 복구 종료 ===")
+        }
+    }
+
     fun finalizeToPlayable(source: File, outDir: File): File {
         require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
         if (!outDir.exists()) outDir.mkdirs()
@@ -126,7 +264,7 @@ object RecordingFinalizer {
         return handleSessionResult(session, expectedOut, command)
     }
 
-    private fun transcodeToPcmWave(source: File, outDir: File): File? {
+    fun transcodeToPcmWave(source: File, outDir: File): File? {
         val wav = File(outDir, source.nameWithoutExtension + "_recovered.wav")
         val cmd = listOf(
             "-y",

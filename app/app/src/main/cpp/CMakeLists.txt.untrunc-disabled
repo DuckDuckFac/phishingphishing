@@ -1,0 +1,11 @@
+# This file shows how to disable untrunc build in CMakeLists.txt
+# when using prebuilt libuntrunc.so from jniLibs
+
+# To disable untrunc build, wrap the entire untrunc block with:
+# if(FALSE)  # Disable untrunc build - using prebuilt .so instead
+# ... untrunc build code ...
+# endif()
+
+# The prebuilt library will be automatically picked up from:
+# app/src/main/jniLibs/arm64-v8a/libuntrunc.so
+

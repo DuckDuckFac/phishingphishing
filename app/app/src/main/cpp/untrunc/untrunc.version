@@ -1,0 +1,14 @@
+# Linker version script to hide libm symbols and force local binding
+# This prevents libm.so.6 dynamic dependency
+
+{
+  global:
+    # Export JNI functions and public API
+    Java_*;
+    untrunc_*;
+    
+  local:
+    # Hide all other symbols including libm functions
+    *;
+};
+

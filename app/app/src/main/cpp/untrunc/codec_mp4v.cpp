@@ -1,7 +1,7 @@
 #include "codec.h"
 #include "log.h"
 #include "avlog.h"
-
+#include "ffmpeg_compat.h"
 using namespace std;
 
 Match Codec::mp4vSearch(const unsigned char *start, int maxlength, int maxskip) {

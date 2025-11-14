@@ -52,8 +52,34 @@ class AppNotificationManager(private val context: Context) {
         notificationManager.cancel(NOTIFICATION_ID)
     }
     
+    /**
+     * 스냅샷 복원 결과 알림 표시
+     * @param isValid 복원 성공 여부
+     * @param durationMs 오디오 길이 (밀리초)
+     * @param errorMessage 오류 메시지 (실패 시)
+     */
+    fun showSnapshotResult(isValid: Boolean, durationMs: Long, errorMessage: String? = null) {
+        val notification = NotificationCompat.Builder(context, NotificationChannelProvider.CHANNEL_ID)
+            .setSmallIcon(if (isValid) android.R.drawable.stat_sys_upload_done else android.R.drawable.stat_notify_error)
+            .setContentTitle(if (isValid) "✅ 스냅샷 복원 성공" else "⚠️ 스냅샷 복원 실패")
+            .setContentText(
+                if (isValid) {
+                    "길이: ${durationMs / 1000}초 (${durationMs}ms)"
+                } else {
+                    errorMessage ?: "복원 실패"
+                }
+            )
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        
+        notificationManager.notify(SNAPSHOT_NOTIFICATION_ID, notification)
+    }
+    
     companion object {
         private const val NOTIFICATION_ID = 1
+        private const val SNAPSHOT_NOTIFICATION_ID = 2
     }
 }
 

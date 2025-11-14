@@ -1,6 +1,9 @@
 #ifndef CODEC_H
 #define CODEC_H
 
+// Android NDK compatibility: include this FIRST
+#include "android_compat.h"
+// Do NOT include <ctime> here - it's already handled by android_compat.h
 #include <string>
 #include <vector>
 
@@ -33,7 +36,7 @@ class Codec {
 public:
 	std::string     name;
 	AVCodecContext *context;
-	AVCodec        *codec;
+	const AVCodec        *codec;
 
 	/* Codec properties */
 	uint32_t pcm_bytes_per_sample = 0; //sample size.

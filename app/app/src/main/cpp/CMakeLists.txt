@@ -190,7 +190,72 @@ endif()
 
 set(UNTRUNC_DIR "${CMAKE_CURRENT_LIST_DIR}/untrunc")
 
-if(EXISTS "${UNTRUNC_DIR}/main.cpp")
+# untrunc JNI 래퍼 추가 (prebuilt libuntrunc.so 사용)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/untrunc_jni.cpp")
+    message(STATUS "✅ Found untrunc_jni.cpp")
+    
+    # untrunc JNI 라이브러리 빌드
+    add_library(untrunc_jni SHARED
+        ${CMAKE_CURRENT_SOURCE_DIR}/untrunc_jni.cpp
+    )
+    
+    # untrunc prebuilt library 링크
+    # jniLibs에 있는 prebuilt .so를 링크
+    set(UNTRUNC_LIB_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libuntrunc.so")
+    if(EXISTS "${UNTRUNC_LIB_PATH}")
+        set(UNTRUNC_LIB "${UNTRUNC_LIB_PATH}")
+    else()
+        unset(UNTRUNC_LIB)
+    endif()
+    
+    if(UNTRUNC_LIB)
+        message(STATUS "✅ Found prebuilt libuntrunc.so at: ${UNTRUNC_LIB}")
+        target_link_libraries(untrunc_jni ${UNTRUNC_LIB})
+    else()
+        message(WARNING "⚠️  Prebuilt libuntrunc.so not found, JNI functions may not work")
+    endif()
+    
+    # Android 라이브러리 링크
+    find_library(LOG_LIB log)
+    find_library(ANDROID_LIB android)
+    if(LOG_LIB AND NOT LOG_LIB STREQUAL "LOG_LIB-NOTFOUND")
+        target_link_libraries(untrunc_jni ${LOG_LIB})
+    endif()
+    if(ANDROID_LIB AND NOT ANDROID_LIB STREQUAL "ANDROID_LIB-NOTFOUND")
+        target_link_libraries(untrunc_jni ${ANDROID_LIB})
+    endif()
+    
+    # 헤더 경로
+    # Note: untrunc_jni는 untrunc 헤더를 포함하지 않으므로 untrunc 디렉토리를 include할 필요 없음
+    # untrunc 디렉토리에 jni.h가 있을 경우 충돌할 수 있으므로 제거
+    target_include_directories(untrunc_jni PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    
+    # 컴파일 옵션
+    # Note: untrunc_jni는 untrunc 헤더를 포함하지 않으므로 POSIX 매크로 정의 불필요
+    # jni.h를 포함하기 전에 이러한 매크로를 정의하면 jni.h의 포함에 문제가 발생할 수 있음
+    # target_compile_definitions(untrunc_jni PRIVATE
+    #     _FILE_OFFSET_BITS=64
+    #     _POSIX_C_SOURCE=200809L
+    #     _GNU_SOURCE
+    #     _DEFAULT_SOURCE
+    # )
+    
+    # Android NDK 호환성을 위한 컴파일 플래그
+    target_compile_options(untrunc_jni PRIVATE
+        -Wno-error
+        -Wno-unused-variable
+        -Wno-unused-function
+        -Wno-deprecated-declarations
+    )
+    
+    message(STATUS "✅ untrunc_jni library configured")
+endif()
+
+# 기존 untrunc 빌드 블록 (선택적 - prebuilt 사용 시 비활성화 가능)
+# FALSE로 비활성화 (prebuilt 사용)
+if(FALSE AND EXISTS "${UNTRUNC_DIR}/main.cpp")
     message(STATUS "✅ Found untrunc at: ${UNTRUNC_DIR}")
 
     # 중복 실행 방지를 위한 글로벌 플래그
@@ -263,6 +328,20 @@ if(EXISTS "${UNTRUNC_DIR}/main.cpp")
                 _FILE_OFFSET_BITS=64
                 VERBOSE
                 VERBOSE1
+                _POSIX_C_SOURCE=200809L
+                _GNU_SOURCE
+                _DEFAULT_SOURCE
+        )
+        
+        # Android NDK 호환성을 위한 컴파일 플래그
+        target_compile_options(untrunc_android PRIVATE
+            -Wno-error
+            -Wno-unused-variable
+            -Wno-unused-function
+            -Wno-deprecated-declarations
+            -fno-strict-aliasing
+            # C++ 표준 라이브러리 호환성 문제 우회
+            -D_LIBCPP_DISABLE_AVAILABILITY=1
         )
 
         # 인클루드 경로

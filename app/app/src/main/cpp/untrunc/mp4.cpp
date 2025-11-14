@@ -19,6 +19,8 @@
 																	*/
 //==================================================================//
 
+// Android NDK compatibility: include this FIRST
+#include "android_compat.h"
 #include <cassert>
 #include <vector>
 #include <set>
@@ -219,9 +221,11 @@ void Mp4::open(string filename) {
 	duration  = mvhd->readInt(16);
 
 	{  // Setup AV library.
-		AvLog useAvLog();
+		AvLog useAvLog;
 		// Register all formats and codecs.
-		av_register_all();
+		// av_register_all() is deprecated/removed in FFmpeg 4.0+
+		// Formats and codecs are now auto-registered
+		// av_register_all();
 		// Open video file.
 #ifdef OLD_AVFORMAT_API
 		int error = av_open_input_file(&context, filename.c_str(), NULL, 0, NULL);
@@ -839,7 +843,31 @@ bool Mp4::parseTracks() {
 	vector<Atom *> traks = root->atomsByName("trak");
 	for(unsigned int i = 0; i < traks.size(); ++i) {
 		Track track;
+#if LIBAVCODEC_VERSION_MAJOR >= 58
+		// FFmpeg 4.0+ (libavcodec 58+): AVStream->codec is removed
+		// We need to allocate codec context and copy parameters
+		AVCodecParameters *codecpar = context->streams[i]->codecpar;
+		const AVCodec *codec = avcodec_find_decoder(codecpar->codec_id);
+		if (!codec) {
+			Log::error << "Codec not found for stream " << i << "\n";
+			continue;
+		}
+		track.codec.context = avcodec_alloc_context3(codec);
+		if (!track.codec.context) {
+			Log::error << "Failed to allocate codec context for stream " << i << "\n";
+			continue;
+		}
+		if (avcodec_parameters_to_context(track.codec.context, codecpar) < 0) {
+			Log::error << "Failed to copy codec parameters for stream " << i << "\n";
+			avcodec_free_context(&track.codec.context);
+			continue;
+		}
+		track.codec.codec = codec;
+#else
+		// FFmpeg 3.x and earlier
 		track.codec.context = context->streams[i]->codec;
+		track.codec.codec = context->streams[i]->codec->codec;
+#endif
 		track.parse(traks[i]);
 		track.codec.stats.init(track, mdat);
 

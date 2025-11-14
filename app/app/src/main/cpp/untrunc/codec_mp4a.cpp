@@ -1,6 +1,7 @@
 #include "codec.h"
 #include "log.h"
 #include "avlog.h"
+#include "ffmpeg_compat.h" 
 
 extern "C" {
 	#include <libavcodec/mpegaudiodecheader.h>

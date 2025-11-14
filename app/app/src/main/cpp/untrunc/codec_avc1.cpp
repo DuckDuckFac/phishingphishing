@@ -1,6 +1,6 @@
 #include "codec.h"
 #include "log.h"
-
+#include <cassert>
 #include "avlog.h"
 
 using namespace std;

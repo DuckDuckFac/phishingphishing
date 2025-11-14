@@ -10,6 +10,7 @@ import com.sajaguys.phishing.core.domain.usecase.StopRealtimeAnalysisUseCase
 import com.sajaguys.phishing.feature.callrecording.domain.CallRecordingManager
 import com.sajaguys.phishing.platform.call.CallStateObserver
 import com.sajaguys.phishing.platform.call.CallStateObserverImpl
+import com.sajaguys.phishing.platform.notification.AppNotificationManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -171,21 +172,108 @@ class CallMonitoringService : Service() {
     private fun startLiveSnapshots(recordingFile: File) {
         snapshotJob?.cancel()
         snapshotJob = serviceScope.launch(Dispatchers.IO) {
+            var consecutiveFailures = 0
+            val maxConsecutiveFailures = 3 // 연속 실패 3회 시 경고
+            
             while (isActive) {
-                val fileSize = recordingFile.length()
-                Log.d(TAG, "스냅샷 루프 - 현재 크기: $fileSize bytes")
-                if (fileSize < MIN_SNAPSHOT_BYTES) {
-                    Log.d(TAG, "스냅샷 건너뜀 - 최소 크기 미달 (${fileSize} < $MIN_SNAPSHOT_BYTES)")
-                    delay(SNAPSHOT_INTERVAL_MS)
-                    continue
-                }
-
                 try {
-                    callRecordingManager.createLiveSnapshot(recordingFile)
-                    logLiveDir()
+                    // 파일 존재 여부 확인
+                    if (!recordingFile.exists()) {
+                        Log.w(TAG, "녹음 파일이 존재하지 않음: ${recordingFile.absolutePath}")
+                        delay(SNAPSHOT_INTERVAL_MS)
+                        continue
+                    }
+                    
+                    val fileSize = recordingFile.length()
+                    Log.d(TAG, "스냅샷 루프 - 현재 크기: $fileSize bytes")
+                    if (fileSize < MIN_SNAPSHOT_BYTES) {
+                        Log.d(TAG, "스냅샷 건너뜀 - 최소 크기 미달 (${fileSize} < $MIN_SNAPSHOT_BYTES)")
+                        delay(SNAPSHOT_INTERVAL_MS)
+                        continue
+                    }
+
+                    try {
+                        Log.d(TAG, "스냅샷 생성 시도 시작... (통화 시작 후 ${(System.currentTimeMillis() - callStartTimestamp) / 1000}초 경과)")
+                        val snapshotResult = callRecordingManager.createLiveSnapshot(recordingFile)
+                        if (snapshotResult != null && snapshotResult.file != null) {
+                            if (snapshotResult.isValid) {
+                                Log.i(TAG, "✅ 스냅샷 생성 성공: ${snapshotResult.file.absolutePath}, size=${snapshotResult.file.length()} bytes, duration=${snapshotResult.durationMs}ms")
+                                consecutiveFailures = 0 // 성공 시 카운터 리셋
+                                
+                                // UI에 성공 알림 표시
+                                AppNotificationManager(applicationContext).showSnapshotResult(
+                                    isValid = true,
+                                    durationMs = snapshotResult.durationMs
+                                )
+                                
+                                logLiveDir()
+                            } else {
+                                consecutiveFailures++
+                                Log.w(TAG, "⚠️ 스냅샷 생성되었지만 검증 실패: ${snapshotResult.errorMessage}, 연속 실패: $consecutiveFailures")
+                                
+                                // UI에 실패 알림 표시
+                                AppNotificationManager(applicationContext).showSnapshotResult(
+                                    isValid = false,
+                                    durationMs = 0L,
+                                    errorMessage = snapshotResult.errorMessage
+                                )
+                            }
+                        } else {
+                            consecutiveFailures++
+                            Log.w(TAG, "⚠️ 스냅샷 생성 실패 (null 반환), 연속 실패: $consecutiveFailures")
+                            
+                            // UI에 실패 알림 표시
+                            AppNotificationManager(applicationContext).showSnapshotResult(
+                                isValid = false,
+                                durationMs = 0L,
+                                errorMessage = "스냅샷 생성 실패"
+                            )
+                        }
+                    } catch (e: OutOfMemoryError) {
+                        consecutiveFailures++
+                        Log.e(TAG, "❌ 메모리 부족으로 스냅샷 생성 실패", e)
+                        e.printStackTrace()
+                        
+                        // UI에 실패 알림 표시
+                        AppNotificationManager(applicationContext).showSnapshotResult(
+                            isValid = false,
+                            durationMs = 0L,
+                            errorMessage = "메모리 부족"
+                        )
+                    } catch (e: Exception) {
+                        consecutiveFailures++
+                        Log.e(TAG, "❌ 스냅샷 생성 실패, 연속 실패: $consecutiveFailures", e)
+                        e.printStackTrace() // 스택 트레이스 출력
+                        
+                        // UI에 실패 알림 표시
+                        AppNotificationManager(applicationContext).showSnapshotResult(
+                            isValid = false,
+                            durationMs = 0L,
+                            errorMessage = e.message ?: "스냅샷 생성 실패"
+                        )
+                        
+                        // 연속 실패가 너무 많으면 경고
+                        if (consecutiveFailures >= maxConsecutiveFailures) {
+                            Log.e(TAG, "⚠️ 스냅샷 생성이 연속으로 실패했습니다. 녹음 파일 상태를 확인해주세요.")
+                        }
+                    } catch (e: Throwable) {
+                        // 모든 예외를 catch하여 앱 크래시 방지
+                        consecutiveFailures++
+                        Log.e(TAG, "❌ 치명적 오류 발생 (Throwable), 연속 실패: $consecutiveFailures", e)
+                        e.printStackTrace()
+                        
+                        // UI에 실패 알림 표시
+                        AppNotificationManager(applicationContext).showSnapshotResult(
+                            isValid = false,
+                            durationMs = 0L,
+                            errorMessage = "치명적 오류: ${e.message ?: "Unknown"}"
+                        )
+                    }
                 } catch (e: Exception) {
-                    Log.e(TAG, "스냅샷 생성 실패", e)
+                    // 루프 자체에서 예외 발생 시 (파일 접근 불가 등)
+                    Log.e(TAG, "스냅샷 루프에서 예외 발생", e)
                 }
+                
                 delay(SNAPSHOT_INTERVAL_MS)
             }
         }

@@ -62,7 +62,7 @@ class CallRecordingManager @Inject constructor(
         destFile
     }
 
-    suspend fun createLiveSnapshot(source: File): File? = withContext(Dispatchers.IO) {
+    suspend fun createLiveSnapshot(source: File): SnapshotResult? = withContext(Dispatchers.IO) {
         if (!source.exists()) {
             Log.w(TAG, "스냅샷 대상 파일이 존재하지 않습니다: ${source.absolutePath}")
             return@withContext null
@@ -74,14 +74,113 @@ class CallRecordingManager @Inject constructor(
             if (!workDir.exists()) workDir.mkdirs()
             if (!liveDir.exists()) liveDir.mkdirs()
 
-            RecordingSnapshotter.snapshotAndFinalize(source, workDir, liveDir).also {
-                Log.d(TAG, "실시간 스냅샷 생성: ${it.absolutePath}")
+            Log.d(TAG, "스냅샷 생성 시작: source=${source.absolutePath}, size=${source.length()} bytes")
+            
+            val snapshot = RecordingSnapshotter.snapshotAndFinalize(source, workDir, liveDir, context)
+            
+            // 스냅샷 검증
+            val validationResult = validateSnapshot(snapshot)
+            if (validationResult.isValid) {
+                Log.i(TAG, "✅ 스냅샷 생성 및 검증 성공: ${snapshot.absolutePath}, duration=${validationResult.durationMs}ms")
+            } else {
+                Log.w(TAG, "⚠️ 스냅샷 생성되었지만 검증 실패: ${snapshot.absolutePath}, reason=${validationResult.errorMessage}")
             }
+            
+            SnapshotResult(
+                file = snapshot,
+                isValid = validationResult.isValid,
+                durationMs = validationResult.durationMs,
+                errorMessage = validationResult.errorMessage
+            )
         } catch (e: Exception) {
-            Log.e(TAG, "실시간 스냅샷 실패", e)
-            null
+            Log.e(TAG, "❌ 실시간 스냅샷 실패", e)
+            e.printStackTrace() // 스택 트레이스 출력
+            SnapshotResult(
+                file = null,
+                isValid = false,
+                durationMs = 0L,
+                errorMessage = e.message ?: "Unknown error"
+            )
         }
     }
+    
+    /**
+     * 스냅샷 생성 결과
+     */
+    data class SnapshotResult(
+        val file: File?,
+        val isValid: Boolean,
+        val durationMs: Long,
+        val errorMessage: String?
+    )
+    
+    /**
+     * 스냅샷 파일 검증
+     * @return 검증 결과 (유효성, duration, 오류 메시지)
+     */
+    private fun validateSnapshot(snapshot: File): SnapshotValidationResult {
+        if (!snapshot.exists()) {
+            return SnapshotValidationResult(
+                isValid = false,
+                durationMs = 0L,
+                errorMessage = "파일이 존재하지 않음"
+            )
+        }
+        
+        if (snapshot.length() == 0L) {
+            return SnapshotValidationResult(
+                isValid = false,
+                durationMs = 0L,
+                errorMessage = "파일 크기가 0"
+            )
+        }
+        
+        val mmr = android.media.MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(snapshot.absolutePath)
+            val durationStr = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+            val durationMs = durationStr?.toLongOrNull() ?: 0L
+            
+            if (durationMs > 0) {
+                val mimeType = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                SnapshotValidationResult(
+                    isValid = true,
+                    durationMs = durationMs,
+                    errorMessage = null,
+                    mimeType = mimeType
+                )
+            } else {
+                SnapshotValidationResult(
+                    isValid = false,
+                    durationMs = 0L,
+                    errorMessage = "Duration이 0 (재생 불가능할 수 있음)"
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "스냅샷 검증 중 예외 발생", e)
+            SnapshotValidationResult(
+                isValid = false,
+                durationMs = 0L,
+                errorMessage = "검증 실패: ${e.message}"
+            )
+        } finally {
+            try {
+                mmr.release()
+            } catch (e: Exception) {
+                // ignore
+            }
+        }
+    }
+    
+    /**
+     * 스냅샷 검증 결과
+     */
+    private data class SnapshotValidationResult(
+        val isValid: Boolean,
+        val durationMs: Long,
+        val errorMessage: String?,
+        val mimeType: String? = null
+    )
 
     suspend fun rewriteMetadataIfNeeded(file: File): File = withContext(Dispatchers.IO) {
         if (!file.exists()) {

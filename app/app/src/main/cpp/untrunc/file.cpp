@@ -19,6 +19,8 @@
                                                                     */
 //==================================================================//
 
+// Android NDK compatibility: include this FIRST
+#include "android_compat.h"
 #include "file.h"
 
 #include <vector>

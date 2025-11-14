@@ -18,6 +18,8 @@
 
 														*/
 
+// Android NDK compatibility: include this FIRST
+#include "android_compat.h"
 #include "mp4.h"
 #include "atom.h"
 #include "log.h"
