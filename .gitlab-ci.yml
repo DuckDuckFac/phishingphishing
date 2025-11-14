@@ -70,6 +70,41 @@ backend-build-test:
     - when: never
 
 # ------------------------------
+# Simulation Build Test for Merge Requests to dev Branch
+# ------------------------------
+simulation-build-test:
+  stage: test
+  image:
+    name: moby/buildkit:rootless
+    entrypoint: [""]
+
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+    CACHE_IMAGE: ${DOCKER_REGISTRY_URL}/${SIMULATION_IMAGE_NAME}:cache
+
+  script:
+    - echo "Running build test for simulation service..."
+    - echo "Configuring Docker credentials for cache registry..."
+    - mkdir -p ~/.docker
+    - AUTH=$(echo -n "${DOCKER_REGISTRY_USER}:${DOCKER_REGISTRY_PASSWORD}" | base64)
+    - echo "{\"auths\":{\"$DOCKER_REGISTRY_URL\":{\"auth\":\"$AUTH\"}}}" > ~/.docker/config.json
+    - |
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=./ai/simulation \
+        --local dockerfile=./ai/simulation \
+        --output type=local,dest=./build-output \
+        --export-cache type=registry,ref=${CACHE_IMAGE},mode=max \
+        --import-cache type=registry,ref=${CACHE_IMAGE}
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS =~ /AI/'
+      when: on_success
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "dev" && $CI_MERGE_REQUEST_LABELS == ""'
+      when: on_success
+    - when: never
+
+# ------------------------------
 # Android Build Test for Merge Requests to dev Branch
 # ------------------------------
 android-build-test:
@@ -134,6 +169,36 @@ build-backend:
         --local context=./backend \
         --local dockerfile=./backend \
         --output type=image,name=${DOCKER_REGISTRY_URL}/${BACKEND_IMAGE_NAME}:${CI_COMMIT_SHA},push=true \
+        --export-cache type=registry,ref=${CACHE_IMAGE},mode=max \
+        --import-cache type=registry,ref=${CACHE_IMAGE}
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success
+
+# ------------------------------
+# Build Simulation Image
+# ------------------------------
+build-simulation:
+  stage: build
+  image:
+    name: moby/buildkit:rootless
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+    CACHE_IMAGE: ${DOCKER_REGISTRY_URL}/${SIMULATION_IMAGE_NAME}:cache
+  script:
+    - echo "Configuring Docker credentials for custom registry..."
+    - mkdir -p ~/.docker
+    - AUTH=$(echo -n "${DOCKER_REGISTRY_USER}:${DOCKER_REGISTRY_PASSWORD}" | base64)
+    - echo "{\"auths\":{\"$DOCKER_REGISTRY_URL\":{\"auth\":\"$AUTH\"}}}" > ~/.docker/config.json
+    - echo "Building and pushing simulation image with cache..."
+    - |
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=./ai/simulation \
+        --local dockerfile=./ai/simulation \
+        --output type=image,name=${DOCKER_REGISTRY_URL}/${SIMULATION_IMAGE_NAME}:${CI_COMMIT_SHA},push=true \
         --export-cache type=registry,ref=${CACHE_IMAGE},mode=max \
         --import-cache type=registry,ref=${CACHE_IMAGE}
 
@@ -349,6 +414,7 @@ deploy-backend:
 
         echo '--- Executing deployment script ---'
         export BACKEND_IMAGE_NAME=${BACKEND_IMAGE_NAME}
+        export SIMULATION_IMAGE_NAME=${SIMULATION_IMAGE_NAME}
         export CI_COMMIT_SHA=${CI_COMMIT_SHA}
         export DEPLOY_PATH=${DEPLOY_PATH}
         export DOCKER_REGISTRY_URL=${DOCKER_REGISTRY_URL}
