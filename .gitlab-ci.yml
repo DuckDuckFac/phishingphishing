@@ -288,12 +288,20 @@ build-android:
     - |
       APK_NAME="PhishingPhishing-v${VERSION_NAME}-${VERSION_CODE}.apk"
       echo "APK filename: ${APK_NAME}"
-      cp app/app/build/outputs/apk/release/app-release.apk "infra/frontend/public/${APK_NAME}"
-
-      # Create symlink for latest version (app.apk always points to latest)
-      cd infra/frontend/public
-      ln -sf "${APK_NAME}" app.apk
-      cd ../../..
+      
+      # Copy actual device APK (productFlavor creates app-device-release.apk, not app-release.apk)
+      if [ -f "app/app/build/outputs/apk/device/release/app-device-release.apk" ]; then
+        cp app/app/build/outputs/apk/device/release/app-device-release.apk "infra/frontend/public/${APK_NAME}"
+        
+        # Create symlink for latest version (app.apk always points to latest)
+        cd infra/frontend/public
+        ln -sf "${APK_NAME}" app.apk
+        cd ../../..
+      else
+        echo "ERROR: Device APK file not found!"
+        ls -la app/app/build/outputs/apk/
+        exit 1
+      fi
 
       echo "APK files:"
       ls -lh infra/frontend/public/*.apk
