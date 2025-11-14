@@ -175,8 +175,6 @@ build-backend:
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
       when: on_success
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-111-시뮬레이션-백엔드-배포"'
-      when: on_success
 
 # ------------------------------
 # Build Simulation Image
@@ -206,8 +204,6 @@ build-simulation:
 
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
-      when: on_success
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-111-시뮬레이션-백엔드-배포"'
       when: on_success
 
 # ------------------------------
@@ -429,6 +425,4 @@ deploy-backend:
 
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
-      when: on_success
-    - if: '$CI_COMMIT_BRANCH == "ci/S13P31B104-111-시뮬레이션-백엔드-배포"'
       when: on_success
