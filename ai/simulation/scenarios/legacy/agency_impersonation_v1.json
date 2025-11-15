@@ -181,7 +181,7 @@
   },
   "model_io": {
     "style": {
-      "max_sentences": 3,
+      "max_sentences": 4,
       "max_chars": 80,
       "concise_target": 40,
       "keep_recent_turns": 3
