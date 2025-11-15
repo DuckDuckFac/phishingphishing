@@ -8,29 +8,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.sajaguys.phishing.feature.settings.ui.viewmodel.SettingsViewModel
 import com.sajaguys.phishing.ui.theme.BlueNormal
 
 @Composable
 fun SettingsScreen(
     onBackClick: () -> Unit,
-    onNotificationMethodClick: () -> Unit = {},
-    onAutoDetectionClick: () -> Unit = {},
     onAutoRecordingClick: () -> Unit = {},
-    onTermsClick: () -> Unit = {},
-    onLicenseClick: () -> Unit = {}
+    viewModel: SettingsViewModel = hiltViewModel()
 ) {
-    var isVoicePhishingEnabled by remember { mutableStateOf(true) }
-    var isAutoDetectionEnabled by remember { mutableStateOf(true) }
+    val isVoicePhishingEnabled by viewModel.isVoicePhishingEnabled.collectAsState()
     
     Column(
         modifier = Modifier
@@ -109,7 +105,7 @@ fun SettingsScreen(
                         
                         Switch(
                             checked = isVoicePhishingEnabled,
-                            onCheckedChange = { isVoicePhishingEnabled = it },
+                            onCheckedChange = { viewModel.setVoicePhishingDetectionEnabled(it) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = BlueNormal,
@@ -117,52 +113,6 @@ fun SettingsScreen(
                                 uncheckedTrackColor = Color.Gray
                             )
                         )
-                    }
-                    
-                    Spacer(modifier = Modifier.height(16.dp))
-                    
-                    // 탐지 알림 방식
-                    SettingsItem(
-                        label = "탐지 알림 방식",
-                        value = "소리 + 진동",
-                        onClick = onNotificationMethodClick
-                    )
-                    
-                    Spacer(modifier = Modifier.height(12.dp))
-                    
-                    // 통화 시 탐지 자동 실행
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "통화 시 탐지 자동 실행",
-                            fontSize = 14.sp,
-                            color = Color.Black,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = if (isAutoDetectionEnabled) "ON" else "OFF",
-                                fontSize = 14.sp,
-                                color = Color.Gray
-                            )
-                            IconButton(
-                                onClick = onAutoDetectionClick,
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowForward,
-                                    contentDescription = null,
-                                    tint = Color.Gray,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -196,53 +146,6 @@ fun SettingsScreen(
                         color = Color.Black,
                         modifier = Modifier.weight(1f)
                     )
-                }
-            }
-            
-            // 약관 및 서비스 이용동의 섹션
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    SettingsItem(
-                        label = "약관 및 서비스 이용동의",
-                        onClick = onTermsClick
-                    )
-                    
-                    Divider(color = Color.LightGray, thickness = 0.5.dp)
-                    
-                    SettingsItem(
-                        label = "오픈소스 라이선스",
-                        onClick = onLicenseClick,
-                        showArrow = false
-                    )
-                    
-                    Divider(color = Color.LightGray, thickness = 0.5.dp)
-                    
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "버전",
-                            fontSize = 14.sp,
-                            color = Color.Black
-                        )
-                        Text(
-                            text = "1.0.0",
-                            fontSize = 14.sp,
-                            color = Color.Gray
-                        )
-                    }
                 }
             }
         }

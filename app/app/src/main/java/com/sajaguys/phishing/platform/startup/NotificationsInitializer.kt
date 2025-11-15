@@ -6,6 +6,9 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.TelephonyManager
+import com.sajaguys.phishing.core.settings.SettingsManager
+import kotlinx.coroutines.flow.map
+import com.sajaguys.phishing.platform.call.CallStateObserver
 import com.sajaguys.phishing.platform.call.CallStateObserverImpl
 import com.sajaguys.phishing.platform.notification.AppNotificationManager
 import com.sajaguys.phishing.platform.notification.OngoingNotificationService
@@ -14,6 +17,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * 앱 시작 시 알림 채널을 생성하고 ongoing notification을 표시하는 Initializer
@@ -80,64 +87,46 @@ class NotificationsInitializer : Initializer<Unit> {
         // 통화 상태를 감시하여 통화가 연결될 때만 ongoing 알림을 표시하고,
         // 통화가 종료되면 알림을 숨깁니다.
         val notificationManager = AppNotificationManager(context)
-        try {
-            android.util.Log.d("NotificationsInitializer", "Registering CallStateObserverImpl")
-            CallStateObserverImpl(context) { state, _ ->
-                when (state) {
-                    TelephonyManager.CALL_STATE_RINGING -> {
-                        val canNotify = !needsPostNotification ||
-                            ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.POST_NOTIFICATIONS
-                            ) == PackageManager.PERMISSION_GRANTED
-                        val isForeground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(
-                            androidx.lifecycle.Lifecycle.State.STARTED
-                        )
-                        if (canNotify) {
-                            if (isForeground) {
-                                android.util.Log.d("NotificationsInitializer", "CALL_STATE_RINGING: start FGS (foreground)")
-                                OngoingNotificationService.start(context)
-                            } else {
-                                android.util.Log.d("NotificationsInitializer", "CALL_STATE_RINGING: show ongoing (background)")
-                                AppNotificationManager(context).showOngoing()
-                            }
-                        } else {
-                            android.util.Log.w("NotificationsInitializer", "CALL_STATE_RINGING: POST_NOTIFICATIONS not granted; skip")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        
+        // DataStore를 직접 사용하여 설정 값 읽기
+        val settingsDataStore = context.settingsDataStore
+        val isVoicePhishingEnabledFlow = settingsDataStore.data.map { preferences ->
+            preferences[SettingsManager.VOICE_PHISHING_DETECTION_ENABLED_KEY] ?: true // 기본값: true
+        }
+        
+        var callStateObserver: CallStateObserver? = null
+        
+        // 설정 값 변경을 감지하여 통화 감지 활성화/비활성화
+        scope.launch {
+            isVoicePhishingEnabledFlow.collect { isEnabled ->
+                if (isEnabled) {
+                    // 활성화: 통화 감지 시작
+                    if (callStateObserver == null) {
+                        try {
+                            android.util.Log.d("NotificationsInitializer", "Registering CallStateObserverImpl (enabled)")
+                            callStateObserver = CallStateObserverImpl(context) { state, _ ->
+                                handleCallStateChange(
+                                    context,
+                                    state,
+                                    needsPostNotification,
+                                    notificationManager
+                                )
+                            }.also { it.start() }
+                        } catch (sec: SecurityException) {
+                            android.util.Log.e(
+                                "NotificationsInitializer",
+                                "SecurityException while registering call state observer: ${sec.message}"
+                            )
                         }
                     }
-                    TelephonyManager.CALL_STATE_OFFHOOK -> {
-                        val canNotify = !needsPostNotification ||
-                            ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.POST_NOTIFICATIONS
-                            ) == PackageManager.PERMISSION_GRANTED
-                        val isForeground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(
-                            androidx.lifecycle.Lifecycle.State.STARTED
-                        )
-                        if (canNotify) {
-                            if (isForeground) {
-                                android.util.Log.d("NotificationsInitializer", "CALL_STATE_OFFHOOK: start FGS (foreground)")
-                                OngoingNotificationService.start(context)
-                            } else {
-                                android.util.Log.d("NotificationsInitializer", "CALL_STATE_OFFHOOK: show ongoing (background)")
-                                AppNotificationManager(context).showOngoing()
-                            }
-                        } else {
-                            android.util.Log.w("NotificationsInitializer", "CALL_STATE_OFFHOOK: POST_NOTIFICATIONS not granted; skip")
-                        }
-                    }
-                    TelephonyManager.CALL_STATE_IDLE -> {
-                        OngoingNotificationService.stop(context)
-                        notificationManager.hideNotification()
-                        android.util.Log.d("NotificationsInitializer", "CALL_STATE_IDLE: service stopped & notification hidden")
-                    }
+                } else {
+                    // 비활성화: 통화 감지 중지
+                    callStateObserver?.stop()
+                    callStateObserver = null
+                    android.util.Log.d("NotificationsInitializer", "CallStateObserver stopped (disabled)")
                 }
-            }.start()
-        } catch (sec: SecurityException) {
-            android.util.Log.e(
-                "NotificationsInitializer",
-                "SecurityException while registering call state observer: ${sec.message}"
-            )
+            }
         }
         
         android.util.Log.d("NotificationsInitializer", "Notification channel created")
@@ -145,6 +134,66 @@ class NotificationsInitializer : Initializer<Unit> {
     
     override fun dependencies(): List<Class<out Initializer<*>>> {
         return emptyList()
+    }
+    
+    /**
+     * 통화 상태 변경 처리
+     */
+    private fun handleCallStateChange(
+        context: Context,
+        state: Int,
+        needsPostNotification: Boolean,
+        notificationManager: AppNotificationManager
+    ) {
+        when (state) {
+            TelephonyManager.CALL_STATE_RINGING -> {
+                val canNotify = !needsPostNotification ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                val isForeground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(
+                    androidx.lifecycle.Lifecycle.State.STARTED
+                )
+                if (canNotify) {
+                    if (isForeground) {
+                        android.util.Log.d("NotificationsInitializer", "CALL_STATE_RINGING: start FGS (foreground)")
+                        OngoingNotificationService.start(context)
+                    } else {
+                        android.util.Log.d("NotificationsInitializer", "CALL_STATE_RINGING: show ongoing (background)")
+                        AppNotificationManager(context).showOngoing()
+                    }
+                } else {
+                    android.util.Log.w("NotificationsInitializer", "CALL_STATE_RINGING: POST_NOTIFICATIONS not granted; skip")
+                }
+            }
+            TelephonyManager.CALL_STATE_OFFHOOK -> {
+                val canNotify = !needsPostNotification ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                val isForeground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(
+                    androidx.lifecycle.Lifecycle.State.STARTED
+                )
+                if (canNotify) {
+                    if (isForeground) {
+                        android.util.Log.d("NotificationsInitializer", "CALL_STATE_OFFHOOK: start FGS (foreground)")
+                        OngoingNotificationService.start(context)
+                    } else {
+                        android.util.Log.d("NotificationsInitializer", "CALL_STATE_OFFHOOK: show ongoing (background)")
+                        AppNotificationManager(context).showOngoing()
+                    }
+                } else {
+                    android.util.Log.w("NotificationsInitializer", "CALL_STATE_OFFHOOK: POST_NOTIFICATIONS not granted; skip")
+                }
+            }
+            TelephonyManager.CALL_STATE_IDLE -> {
+                OngoingNotificationService.stop(context)
+                notificationManager.hideNotification()
+                android.util.Log.d("NotificationsInitializer", "CALL_STATE_IDLE: service stopped & notification hidden")
+            }
+        }
     }
 }
 

@@ -386,6 +386,7 @@ fun UserProfileDialog(
                 Text("취소")
             }
         },
+        containerColor = Color.White,
         shape = RoundedCornerShape(16.dp)
     )
 }

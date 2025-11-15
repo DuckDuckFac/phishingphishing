@@ -11,13 +11,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.sajaguys.phishing.core.session.rememberSessionState
+import com.sajaguys.phishing.ui.theme.BlueNormal
+import com.sajaguys.phishing.feature.auth.ui.viewmodel.LoginViewModel
 import com.sajaguys.phishing.feature.home.ui.component.*
 import com.sajaguys.phishing.feature.home.ui.viewmodel.HomeViewModel
 import com.sajaguys.phishing.platform.call.RecordingSnapshotter
@@ -35,11 +43,16 @@ fun HomeScreen(
     onNavigateToSimulation: () -> Unit = {},
     onNavigateToCountermeasure: () -> Unit = {},
     onNavigateToPhishingTypes: () -> Unit = {},
-    viewModel: HomeViewModel = hiltViewModel()
+    onNavigateToLogin: () -> Unit = {},
+    onLoginSuccess: () -> Unit = {},
+    viewModel: HomeViewModel = hiltViewModel(),
+    loginViewModel: LoginViewModel = hiltViewModel()
 ) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
+    val session = rememberSessionState()
+    var showLoginRequiredDialog by remember { mutableStateOf(false) }
     
     // 이미지 캐러셀용 페이저 상태 (나중에 실제 이미지 리스트로 교체)
     val pagerState = rememberPagerState(pageCount = { 3 }) // TODO: 실제 이미지 개수로 변경
@@ -64,7 +77,13 @@ fun HomeScreen(
     ) {
         // 헤더
         HomeHeader(
+            isLoggedIn = session.isLoggedIn,
             onSettingsClick = onNavigateToSettings,
+            onLoginClick = {
+                // 로그인 화면을 거치지 않고 바로 카카오 로그인 처리
+                loginViewModel.loginWithKakao(onSuccess = onLoginSuccess)
+            },
+            onLogoutClick = { viewModel.logout() },
             modifier = Modifier.padding(top = 24.dp, bottom = 32.dp) // 상단 패딩 증가: 16 -> 24, 하단 간격 증가: 24 -> 32
         )
         
@@ -88,9 +107,55 @@ fun HomeScreen(
             // 하단 버튼들
             ActionButtons(
                 onResponsePlanClick = onNavigateToCountermeasure,
-                onSimulationClick = onNavigateToSimulation,
+                onSimulationClick = {
+                    if (session.isLoggedIn) {
+                        onNavigateToSimulation()
+                    } else {
+                        showLoginRequiredDialog = true
+                    }
+                },
                 onCaseHistoryClick = onNavigateToPhishingTypes,
                 modifier = Modifier.padding(bottom = 32.dp)
+            )
+        }
+        
+        // 로그인 필요 다이얼로그
+        if (showLoginRequiredDialog) {
+            AlertDialog(
+                onDismissRequest = { showLoginRequiredDialog = false },
+                title = {
+                    Text(
+                        text = "로그인 필요",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                },
+                text = {
+                    Text("로그인이 필요한 서비스입니다.")
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showLoginRequiredDialog = false
+                            // 로그인 화면을 거치지 않고 바로 카카오 로그인 처리
+                            loginViewModel.loginWithKakao(onSuccess = onLoginSuccess)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BlueNormal
+                        )
+                    ) {
+                        Text("확인")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showLoginRequiredDialog = false }
+                    ) {
+                        Text("취소")
+                    }
+                },
+                containerColor = Color.White,
+                shape = RoundedCornerShape(16.dp)
             )
         }
         
