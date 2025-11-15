@@ -26,7 +26,7 @@ def get_client() -> Optional[Any]:  # type: ignore
         print("[GMS] GMS_API_MODEL 미설정: 모델명 설정 필요 (예: gpt-4o-mini)")
         return None
     client = OpenAI(api_key=GMS_API_KEY, base_url=GMS_API_URL or None)  # type: ignore
-    print(f"[GMS] 클라이언트 생성 성공: base_url={GMS_API_URL or 'default'}, model={GMS_API_MODEL}")
+    # print(f"[GMS] 클라이언트 생성 성공: base_url={GMS_API_URL or 'default'}, model={GMS_API_MODEL}")
     return client
 
 
@@ -72,12 +72,11 @@ def chat_completion(client: Any, messages: List[Dict[str, str]]) -> Optional[str
                 model=GMS_API_MODEL,
                 messages=messages,
             )
-            print(f"[GMS][RAW OUT FULL] {resp}")
+            # print(f"[GMS][RAW OUT FULL] {resp}")
             out = resp.choices[0].message.content  # type: ignore
             try:
                 preview = out if isinstance(out, str) else str(out)
                 print(f"[GMS][RAW OUT] {preview[:300]}")
-                print(f"[GMS][RAW OUT FULL] {preview}")
                 if isinstance(out, str) and out.strip().startswith('{'):
                     print("[GMS] Model likely returned JSON")
                 else:
@@ -89,7 +88,7 @@ def chat_completion(client: Any, messages: List[Dict[str, str]]) -> Optional[str
             resp = client.chat.completions.create(
                 model=GMS_API_MODEL,
                 messages=messages,
-                temperature=0.7,
+                temperature=0.9,
                 # max_tokens=200,
             )
             print(f"[GMS][RAW OUT FULL] {resp}")

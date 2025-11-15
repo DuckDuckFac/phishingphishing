@@ -28,5 +28,21 @@ sealed interface SimulationUiEvent {
      * 시뮬레이션 시작
      */
     data object StartSimulation : SimulationUiEvent
+    
+    /**
+     * 시뮬레이션 시작 (opening_lines 포함)
+     */
+    data class StartSimulationWithOpeningLines(
+        val sessionId: String,
+        val openingLines: String
+    ) : SimulationUiEvent
+    
+    /**
+     * 체크포인트 선택지 선택
+     */
+    data class SelectCheckpointChoice(
+        val checkpointId: String,
+        val choiceId: String
+    ) : SimulationUiEvent
 }
 

@@ -2,7 +2,9 @@ package com.sajaguys.phishing.core.network
 
 import com.sajaguys.phishing.BuildConfig
 import com.sajaguys.phishing.data.api.AuthApiService
+import com.sajaguys.phishing.data.api.SimulationApiService
 import com.sajaguys.phishing.data.repository.AuthRepository
+import com.sajaguys.phishing.data.repository.SimulationRepository
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -150,6 +152,18 @@ object NetworkModule {
     @Singleton
     fun provideAuthRepository(apiService: AuthApiService): AuthRepository {
         return AuthRepository(apiService)
+    }
+    
+    @Provides
+    @Singleton
+    fun provideSimulationApiService(retrofit: Retrofit): SimulationApiService {
+        return retrofit.create(SimulationApiService::class.java)
+    }
+    
+    @Provides
+    @Singleton
+    fun provideSimulationRepository(apiService: SimulationApiService): SimulationRepository {
+        return SimulationRepository(apiService)
     }
 }
 

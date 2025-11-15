@@ -44,7 +44,7 @@ AI(재확인): "지금 통화 가능하신가요? 확인이 늦어지면 조치�
     "content": "",
     "event": "END_SIMULATION",
     "report": {
-      "result": "피싱에서 벗어남",
+      "result": "",
       "score": 92,
       "feedback": "적절한 의심으로 대화를 종료했습니다. 향후엔 기관 확인용 번호를 먼저 검색·확인하세요."
     },

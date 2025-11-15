@@ -16,7 +16,8 @@ public record HistoryResponseDto(
         
         Boolean ended,
         
-        List<Map<String, Object>> turns
+        List<Map<String, Object>> turns,
+        
+        String version  // null 가능 (선택적)
 ) {
 }
-

@@ -18,5 +18,10 @@ sealed interface SimulationUiEffect {
      * 입력창 포커스
      */
     data object FocusInput : SimulationUiEffect
+    
+    /**
+     * 리포트 화면으로 이동
+     */
+    data class NavigateToReport(val sessionId: String) : SimulationUiEffect
 }
 
