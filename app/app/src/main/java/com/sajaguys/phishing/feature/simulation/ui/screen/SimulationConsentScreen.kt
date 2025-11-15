@@ -1,30 +1,32 @@
 package com.sajaguys.phishing.feature.simulation.ui.screen
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.sajaguys.phishing.feature.simulation.viewmodel.SimulationConsentViewModel
 import com.sajaguys.phishing.ui.theme.BlueNormal
-import com.sajaguys.phishing.ui.theme.OrangeNormal
-import com.sajaguys.phishing.ui.theme.OrangeLight
 
 /**
- * 시뮬레이션 동의 화면
+ * 시뮬레이션 카테고리 선택 화면
  * Route 함수
  */
 @Composable
 fun SimulationConsentRoute(
-    onStartSimulation: () -> Unit,
+    onStartSimulation: (String, String, String) -> Unit, // sessionId, openingLines, scenarioTitle를 받음
     onBackClick: () -> Unit
 ) {
     SimulationConsentScreen(
@@ -34,30 +36,31 @@ fun SimulationConsentRoute(
 }
 
 /**
- * 시뮬레이션 동의 화면
+ * 시뮬레이션 카테고리 선택 화면
  * Screen 함수
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SimulationConsentScreen(
-    onStartSimulation: () -> Unit,
-    onBackClick: () -> Unit
+    onStartSimulation: (String, String, String) -> Unit, // sessionId, openingLines, scenarioTitle
+    onBackClick: () -> Unit,
+    viewModel: SimulationConsentViewModel = hiltViewModel()
 ) {
-    var isChecked by remember { mutableStateOf(false) }
+    val uiState by viewModel.uiState.collectAsState()
     
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { 
                     Text(
-                        "보이스피싱 시뮬레이션",
+                        "시뮬레이션 유형 선택",
                         fontWeight = FontWeight.Bold
                     ) 
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(
-                            imageVector = Icons.Default.Warning,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "뒤로 가기"
                         )
                     }
@@ -69,164 +72,347 @@ fun SimulationConsentScreen(
         }
     ) { paddingValues ->
         SimulationConsentContent(
-            isChecked = isChecked,
-            onCheckedChange = { isChecked = it },
-            onStartSimulation = onStartSimulation,
+            uiState = uiState,
+            onScenarioClick = { scenario ->
+                viewModel.selectScenario(scenario)
+                viewModel.startSimulation(
+                    scenarioId = scenario.id,
+                    onSuccess = { sessionId, openingLines ->
+                        // 다이얼로그에서 확인 버튼을 누르면 호출됨
+                    },
+                    onError = { error ->
+                        // 에러는 UI 상태에 저장되어 표시됨
+                    }
+                )
+            },
+            onRetry = { viewModel.retryLoadScenarios() },
             modifier = Modifier.padding(paddingValues)
         )
+        
+        // 사용자 프로필 다이얼로그
+        uiState.userProfile?.let { userProfile ->
+            if (uiState.showUserProfileDialog) {
+                UserProfileDialog(
+                    userProfile = userProfile,
+                    onConfirm = {
+                        viewModel.confirmUserProfileAndStart { sessionId, openingLines, scenarioTitle ->
+                            onStartSimulation(sessionId, openingLines, scenarioTitle)
+                        }
+                    },
+                    onDismiss = {
+                        viewModel.dismissUserProfileDialog()
+                    }
+                )
+            }
+        }
     }
 }
 
 /**
- * 시뮬레이션 동의 화면
+ * 시뮬레이션 카테고리 선택 화면
  * Content 함수
  */
 @Composable
 fun SimulationConsentContent(
-    isChecked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    onStartSimulation: () -> Unit,
+    uiState: com.sajaguys.phishing.feature.simulation.viewmodel.SimulationConsentUiState,
+    onScenarioClick: (com.sajaguys.phishing.data.model.ScenarioItem) -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.White)
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.weight(1f)
-        ) {
-            Spacer(modifier = Modifier.height(40.dp))
-            
-            // 경고 아이콘
-            Icon(
-                imageVector = Icons.Default.Warning,
-                contentDescription = "경고",
-                tint = OrangeNormal,
-                modifier = Modifier.size(80.dp)
-            )
-            
-            Spacer(modifier = Modifier.height(32.dp))
-            
-            // 제목
-            Text(
-                text = "보이스피싱 시뮬레이션을\n시작하시겠습니까?",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                lineHeight = 32.sp
-            )
-            
-            Spacer(modifier = Modifier.height(24.dp))
-            
-            // 안내 카드
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = OrangeLight
+        when {
+            uiState.isLoading -> {
+                // 로딩 중
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center)
                 )
-            ) {
+            }
+            
+            uiState.error != null -> {
+                // 에러 표시
                 Column(
-                    modifier = Modifier.padding(20.dp)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = "⚠️ 주의사항",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = OrangeNormal
+                        text = uiState.error,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 16.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
-                    
                     Spacer(modifier = Modifier.height(16.dp))
-                    
-                    InfoItem(
-                        text = "이 체험은 실제 상황을 모의로 재현한 훈련입니다."
-                    )
-                    
-                    Spacer(modifier = Modifier.height(12.dp))
-                    
-                    InfoItem(
-                        text = "실제 개인정보나 금융정보를 입력하지 마세요."
-                    )
-                    
-                    Spacer(modifier = Modifier.height(12.dp))
-                    
-                    InfoItem(
-                        text = "체험 중 의심스러운 요구가 있다면 즉시 거절하는 연습을 하세요."
-                    )
-                    
-                    Spacer(modifier = Modifier.height(12.dp))
-                    
-                    InfoItem(
-                        text = "학습 목적으로만 사용되며, 실제 피해는 발생하지 않습니다."
+                    Button(
+                        onClick = onRetry,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BlueNormal
+                        )
+                    ) {
+                        Text("다시 시도")
+                    }
+                }
+            }
+            
+            uiState.startError != null -> {
+                // 시뮬레이션 시작 에러 표시
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = uiState.startError,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 16.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                 }
             }
             
-            Spacer(modifier = Modifier.height(32.dp))
-            
-            // 동의 체크박스
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(
-                    checked = isChecked,
-                    onCheckedChange = onCheckedChange,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = BlueNormal
+            uiState.scenarios.isEmpty() -> {
+                // 시나리오 없음
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "사용 가능한 시나리오가 없습니다",
+                        fontSize = 16.sp,
+                        color = Color.Gray
                     )
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "위 내용을 모두 확인했으며, 시뮬레이션을 시작합니다.",
-                    fontSize = 14.sp,
-                    modifier = Modifier.weight(1f)
-                )
+                }
             }
-        }
-        
-        // 시작 버튼
-        Button(
-            onClick = onStartSimulation,
-            enabled = isChecked,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = BlueNormal,
-                disabledContainerColor = Color.LightGray
-            )
-        ) {
-            Text(
-                text = "시뮬레이션 시작하기",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
-            )
+            
+            else -> {
+                // 시나리오 목록 표시
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    uiState.scenarios.forEachIndexed { index, scenario ->
+                        SimulationCategoryCard(
+                            title = scenario.title,
+                            summary = scenario.summary,
+                            icon = getIconForScenario(scenario),
+                            isEnabled = !uiState.isStarting,
+                            isLoading = uiState.isStarting && uiState.selectedScenario?.id == scenario.id,
+                            onClick = { onScenarioClick(scenario) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
+/**
+ * 시나리오에 따라 아이콘 반환
+ */
+private fun getIconForScenario(scenario: com.sajaguys.phishing.data.model.ScenarioItem): androidx.compose.ui.graphics.vector.ImageVector {
+    // 시나리오 제목이나 ID에 따라 아이콘 결정
+    return when {
+        scenario.title.contains("기관") || scenario.id.contains("institution") -> Icons.Default.AccountBalance
+        scenario.title.contains("가족") || scenario.id.contains("family") -> Icons.Default.People
+        else -> Icons.Default.AccountBalance // 기본값
+    }
+}
+
 @Composable
-private fun InfoItem(text: String) {
+private fun SimulationCategoryCard(
+    title: String,
+    summary: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    isEnabled: Boolean,
+    isLoading: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cardColor = if (isEnabled) Color.White else Color(0xFFF5F5F5)
+    val iconColor = if (isEnabled) Color.Black else Color(0xFF9E9E9E)
+    val textColor = if (isEnabled) Color.Black else Color(0xFF9E9E9E)
+    val buttonColor = if (isEnabled) BlueNormal else Color(0xFF9E9E9E)
+    
+    Card(
+        modifier = modifier
+            .clickable(enabled = isEnabled, onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = cardColor
+        ),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (isEnabled) 4.dp else 2.dp
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // 아이콘
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = iconColor,
+                modifier = Modifier.size(64.dp)
+            )
+            
+            Spacer(modifier = Modifier.height(16.dp))
+            
+            // 제목
+            Text(
+                text = title,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = textColor
+            )
+            
+            // 요약
+            if (summary.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = summary,
+                    fontSize = 14.sp,
+                    color = textColor.copy(alpha = 0.7f),
+                    lineHeight = 20.sp
+                )
+            }
+            
+            Spacer(modifier = Modifier.height(24.dp))
+            
+            // 체험 시작하기 버튼
+            Button(
+                onClick = onClick,
+                enabled = isEnabled && !isLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = buttonColor,
+                    disabledContainerColor = Color(0xFF9E9E9E)
+                )
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text(
+                        text = "체험 시작하기",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 사용자 프로필 정보를 표시하는 다이얼로그
+ */
+@Composable
+fun UserProfileDialog(
+    userProfile: Map<String, String>,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "현재 체험자의 정보입니다",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // 이름
+                userProfile["name"]?.let { name ->
+                    ProfileInfoRow(label = "이름", value = name)
+                }
+                
+                // 성별
+                userProfile["gender"]?.let { gender ->
+                    ProfileInfoRow(label = "성별", value = gender)
+                }
+                
+                // 연령대
+                userProfile["age"]?.let { age ->
+                    ProfileInfoRow(label = "연령대", value = age)
+                }
+                
+                // 주민번호
+                userProfile["ssn"]?.let { ssn ->
+                    ProfileInfoRow(label = "주민번호", value = ssn)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BlueNormal
+                )
+            ) {
+                Text("확인")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("취소")
+            }
+        },
+        shape = RoundedCornerShape(16.dp)
+    )
+}
+
+/**
+ * 프로필 정보 행 컴포넌트
+ */
+@Composable
+private fun ProfileInfoRow(
+    label: String,
+    value: String
+) {
     Row(
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
-            text = "• ",
-            fontSize = 14.sp,
-            lineHeight = 20.sp
+            text = label,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.Gray
         )
         Text(
-            text = text,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            modifier = Modifier.weight(1f)
+            text = value,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.Black
         )
     }
 }

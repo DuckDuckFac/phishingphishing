@@ -1,6 +1,7 @@
 package com.sajaguys.phishing.app.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -20,6 +21,7 @@ import com.sajaguys.phishing.feature.phishingtypes.ui.screen.PhishingTypesRoute
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
 import com.sajaguys.phishing.feature.settings.ui.screen.SettingsRoute
 import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationChatRoute
+import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationReportRoute
 import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationConsentRoute
 import com.sajaguys.phishing.feature.stt.ui.screen.SttScreen
 import com.sajaguys.phishing.feature.test.TestRealtimeRoute
@@ -33,9 +35,23 @@ fun AppNavHost() {
     val navController = rememberNavController()
     val session = rememberSessionState()
     
+    // 세션 상태가 변경되면 자동으로 네비게이션 (home에서 로그아웃 시에만 welcome으로 이동)
+    LaunchedEffect(session.isLoggedIn) {
+        val currentRoute = navController.currentBackStackEntry?.destination?.route
+        // 초기 로딩 중이거나 백스택이 비어있을 때는 처리하지 않음
+        if (currentRoute == null) return@LaunchedEffect
+        
+        // 로그아웃 시 home에서 welcome으로 이동
+        if (!session.isLoggedIn && currentRoute == "home") {
+            navController.navigate("welcome") {
+                popUpTo("home") { inclusive = true }
+            }
+        }
+    }
+    
     NavHost(
         navController = navController,
-        startDestination = if (session.isLoggedIn) "home" else "welcome"
+        startDestination = "welcome" // 항상 welcome부터 시작
     ) {
         composable("welcome") {
             WelcomeScreen(
@@ -172,22 +188,86 @@ fun AppNavHost() {
         }
         
         composable("simulation-consent") {
-            SimulationConsentRoute(
-                onStartSimulation = {
-                    navController.navigate("simulation-chat") {
+            // 로그인 상태 확인
+            LaunchedEffect(session.isLoggedIn) {
+                if (!session.isLoggedIn) {
+                    navController.navigate("login") {
                         popUpTo("simulation-consent") { inclusive = true }
                     }
-                },
+                }
+            }
+            
+            // 로그인되어 있을 때만 시뮬레이션 화면 표시
+            if (session.isLoggedIn) {
+                SimulationConsentRoute(
+                    onStartSimulation = { sessionId, openingLines, scenarioTitle ->
+                        // Base64 인코딩하여 전달 (URL 안전)
+                        val encodedOpeningLines = android.util.Base64.encodeToString(
+                            openingLines.toByteArray(Charsets.UTF_8),
+                            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP
+                        )
+                        val encodedScenarioTitle = android.util.Base64.encodeToString(
+                            scenarioTitle.toByteArray(Charsets.UTF_8),
+                            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP
+                        )
+                        navController.navigate("simulation-chat/$sessionId/$encodedOpeningLines/$encodedScenarioTitle")
+                    },
+                    onBackClick = {
+                        navController.popBackStack()
+                    }
+                )
+            }
+        }
+        
+        composable("simulation-chat/{sessionId}/{openingLines}/{scenarioTitle}") { backStackEntry ->
+            val sessionId = backStackEntry.arguments?.getString("sessionId") ?: ""
+            val encodedOpeningLines = backStackEntry.arguments?.getString("openingLines") ?: ""
+            val encodedScenarioTitle = backStackEntry.arguments?.getString("scenarioTitle") ?: ""
+            val openingLines = try {
+                String(
+                    android.util.Base64.decode(encodedOpeningLines, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP),
+                    Charsets.UTF_8
+                )
+            } catch (e: Exception) {
+                ""
+            }
+            val scenarioTitle = try {
+                String(
+                    android.util.Base64.decode(encodedScenarioTitle, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP),
+                    Charsets.UTF_8
+                )
+            } catch (e: Exception) {
+                ""
+            }
+
+            SimulationChatRoute(
+                sessionId = sessionId,
+                openingLines = openingLines,
+                scenarioTitle = scenarioTitle,
                 onBackClick = {
                     navController.popBackStack()
+                },
+                onNavigateToReport = { reportSessionId ->
+                    navController.navigate("simulation-report/$reportSessionId") {
+                        // 채팅 화면을 백스택에서 제거하고 리포트 화면으로 이동
+                        popUpTo("simulation-chat/$sessionId/$encodedOpeningLines/$encodedScenarioTitle") { inclusive = true }
+                    }
                 }
             )
         }
         
-        composable("simulation-chat") {
-            SimulationChatRoute(
+        composable("simulation-report/{sessionId}") { backStackEntry ->
+            val sessionId = backStackEntry.arguments?.getString("sessionId") ?: ""
+            SimulationReportRoute(
+                sessionId = sessionId,
                 onBackClick = {
                     navController.popBackStack()
+                },
+                onComplete = {
+                    // 홈 화면으로 이동 (백스택 모두 제거)
+                    navController.navigate("home") {
+                        popUpTo(0) { inclusive = true }
+                    }
                 }
             )
         }

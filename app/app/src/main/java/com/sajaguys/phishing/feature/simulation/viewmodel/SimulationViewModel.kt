@@ -2,8 +2,11 @@ package com.sajaguys.phishing.feature.simulation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sajaguys.phishing.auth.TokenManager
 import com.sajaguys.phishing.core.domain.model.ChatMessage
-import com.sajaguys.phishing.core.domain.repository.ChatRepository
+import com.sajaguys.phishing.data.model.Checkpoint
+import com.sajaguys.phishing.data.model.CheckpointChoice
+import com.sajaguys.phishing.data.repository.SimulationRepository
 import com.sajaguys.phishing.feature.simulation.state.SimulationUiEffect
 import com.sajaguys.phishing.feature.simulation.state.SimulationUiEvent
 import com.sajaguys.phishing.feature.simulation.state.SimulationUiState
@@ -25,7 +28,8 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class SimulationViewModel @Inject constructor(
-    private val chatRepository: ChatRepository
+    private val simulationRepository: SimulationRepository,
+    private val tokenManager: TokenManager
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(SimulationUiState())
@@ -41,6 +45,8 @@ class SimulationViewModel @Inject constructor(
             is SimulationUiEvent.ResetConversation -> resetConversation()
             is SimulationUiEvent.ConsentGiven -> giveConsent()
             is SimulationUiEvent.StartSimulation -> startSimulation()
+            is SimulationUiEvent.StartSimulationWithOpeningLines -> startSimulationWithOpeningLines(event.sessionId, event.openingLines)
+            is SimulationUiEvent.SelectCheckpointChoice -> selectCheckpointChoice(event.checkpointId, event.choiceId)
         }
     }
     
@@ -53,40 +59,46 @@ class SimulationViewModel @Inject constructor(
     }
     
     private fun startSimulation() {
-        viewModelScope.launch {
-            // 시뮬레이션 시작 시 초기 메시지 자동 전송
-            delay(500)
-            sendInitialMessage()
-        }
+        // 더 이상 사용하지 않음 (startSimulationWithOpeningLines 사용)
     }
     
-    private fun sendInitialMessage() {
+    private fun startSimulationWithOpeningLines(sessionId: String, openingLines: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            // sessionId 저장
+            _uiState.update { it.copy(sessionId = sessionId) }
             
-            chatRepository.sendMessage("시작")
-                .onSuccess { botMessage ->
-                    // 타자 효과와 함께 메시지 추가
-                    addMessageWithTypingEffect(botMessage)
-                }
-                .onFailure { error ->
-                    _uiState.update { it.copy(isLoading = false, error = error.message) }
-                    _uiEffect.send(SimulationUiEffect.ShowError(error.message ?: "메시지 전송 실패"))
-                }
+            // opening_lines를 첫 메시지로 표시 (API 응답에서 받은 값)
+            if (openingLines.isNotEmpty()) {
+                val openingMessage = ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    text = openingLines,
+                    isUser = false,
+                    createdAt = Instant.now(),
+                    turnCount = 0
+                )
+                addMessageWithTypingEffect(openingMessage)
+            }
         }
     }
     
     private fun sendMessage(text: String) {
         if (text.isBlank()) return
         
+        val currentState = _uiState.value
+        val sessionId = currentState.sessionId
+        
         viewModelScope.launch {
+            if (sessionId.isBlank()) {
+                _uiEffect.send(SimulationUiEffect.ShowError("세션이 초기화되지 않았습니다"))
+                return@launch
+            }
             // 사용자 메시지 추가
             val userMessage = ChatMessage(
                 id = UUID.randomUUID().toString(),
                 text = text,
                 isUser = true,
                 createdAt = Instant.now(),
-                turnCount = _uiState.value.messages.size
+                turnCount = currentState.messages.size
             )
             
             _uiState.update { 
@@ -99,16 +111,99 @@ class SimulationViewModel @Inject constructor(
             
             _uiEffect.send(SimulationUiEffect.ScrollToBottom)
             
-            // 봇 응답 요청
-            chatRepository.sendMessage(text)
-                .onSuccess { botMessage ->
-                    // 타자 효과와 함께 메시지 추가
-                    addMessageWithTypingEffect(botMessage)
+            // API를 통해 메시지 전송
+            try {
+                val accessToken = tokenManager.getAccessToken()
+                if (accessToken == null) {
+                    _uiState.update { it.copy(isLoading = false) }
+                    _uiEffect.send(SimulationUiEffect.ShowError("로그인이 필요합니다"))
+                    return@launch
                 }
-                .onFailure { error ->
-                    _uiState.update { it.copy(isLoading = false, error = error.message) }
-                    _uiEffect.send(SimulationUiEffect.ShowError(error.message ?: "메시지 전송 실패"))
+                
+                val response = simulationRepository.sendMessage(
+                    accessToken = accessToken,
+                    sessionId = sessionId,
+                    userText = text
+                )
+                
+                if (response.isSuccessful && response.body() != null) {
+                    val messageResponse = response.body()!!
+                    
+                    // 응답 메시지 처리
+                    if (messageResponse.content.isNotEmpty()) {
+                        val botMessage = ChatMessage(
+                            id = UUID.randomUUID().toString(),
+                            text = messageResponse.content,
+                            isUser = false,
+                            createdAt = Instant.now(),
+                            turnCount = _uiState.value.messages.size
+                        )
+                        addMessageWithTypingEffect(botMessage)
+                    }
+                    
+                    // 체크포인트 처리
+                    messageResponse.checkpoint?.let { checkpointMap ->
+                        val checkpointId = checkpointMap["id"] as? String ?: ""
+                        val choicesList = checkpointMap["choices"] as? List<Map<String, Any>> ?: emptyList()
+                        val choices = choicesList.mapNotNull { choiceMap ->
+                            val id = choiceMap["id"] as? String
+                            val label = choiceMap["label"] as? String
+                            if (id != null && label != null) {
+                                CheckpointChoice(id = id, label = label)
+                            } else null
+                        }
+                        
+                        if (checkpointId.isNotEmpty() && choices.isNotEmpty()) {
+                            val checkpoint = Checkpoint(
+                                id = checkpointId,
+                                phase = (checkpointMap["phase"] as? Number)?.toInt(),
+                                choices = choices
+                            )
+                            _uiState.update { 
+                                it.copy(
+                                    checkpoint = checkpoint,
+                                    inputLocked = messageResponse.inputLocked == true
+                                ) 
+                            }
+                        }
+                    } ?: run {
+                        // 체크포인트가 없으면 입력 잠금 해제
+                        _uiState.update { 
+                            it.copy(
+                                checkpoint = null,
+                                inputLocked = false
+                            ) 
+                        }
+                    }
+                    
+                    // 이벤트 처리 (END_SIMULATION 등)
+                    messageResponse.event?.let { event ->
+                        if (event == "END_SIMULATION") {
+                            // 시뮬레이션 종료 처리 - 리포트 화면으로 이동
+                            _uiEffect.send(SimulationUiEffect.NavigateToReport(sessionId))
+                        }
+                    }
+                } else {
+                    val errorMsg = when (response.code()) {
+                        400 -> "잘못된 요청입니다."
+                        404 -> "세션을 찾을 수 없습니다."
+                        500 -> "서버 오류가 발생했습니다."
+                        else -> "메시지 전송에 실패했습니다."
+                    }
+                    _uiState.update { it.copy(isLoading = false) }
+                    _uiEffect.send(SimulationUiEffect.ShowError(errorMsg))
                 }
+            } catch (e: Exception) {
+                val errorMessage = when {
+                    e.message?.contains("Unable to resolve host") == true -> 
+                        "서버에 연결할 수 없습니다."
+                    e.message?.contains("timeout") == true -> 
+                        "서버 응답 시간이 초과되었습니다."
+                    else -> e.message ?: "알 수 없는 오류가 발생했습니다"
+                }
+                _uiState.update { it.copy(isLoading = false) }
+                _uiEffect.send(SimulationUiEffect.ShowError(errorMessage))
+            }
         }
     }
     
@@ -139,11 +234,151 @@ class SimulationViewModel @Inject constructor(
         _uiEffect.send(SimulationUiEffect.ScrollToBottom)
     }
     
+    /**
+     * 체크포인트 선택지 선택
+     */
+    private fun selectCheckpointChoice(checkpointId: String, choiceId: String) {
+        val currentState = _uiState.value
+        val sessionId = currentState.sessionId
+        
+        if (sessionId.isBlank()) {
+            viewModelScope.launch {
+                _uiEffect.send(SimulationUiEffect.ShowError("세션이 초기화되지 않았습니다"))
+            }
+            return
+        }
+        
+        // 선택한 선택지의 label 찾기
+        val selectedChoice = currentState.checkpoint?.choices?.find { it.id == choiceId }
+        val choiceLabel = selectedChoice?.label ?: ""
+        
+        viewModelScope.launch {
+            // 선택한 선택지를 사용자 메시지로 추가
+            if (choiceLabel.isNotEmpty()) {
+                val userMessage = ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    text = choiceLabel,
+                    isUser = true,
+                    createdAt = Instant.now(),
+                    turnCount = currentState.messages.size
+                )
+                
+                _uiState.update { 
+                    it.copy(
+                        messages = it.messages + userMessage,
+                        isLoading = true,
+                        checkpoint = null,
+                        inputLocked = false
+                    )
+                }
+                
+                _uiEffect.send(SimulationUiEffect.ScrollToBottom)
+            }
+            
+            // API를 통해 체크포인트 선택 전송
+            try {
+                val accessToken = tokenManager.getAccessToken()
+                if (accessToken == null) {
+                    _uiState.update { it.copy(isLoading = false) }
+                    _uiEffect.send(SimulationUiEffect.ShowError("로그인이 필요합니다"))
+                    return@launch
+                }
+                
+                val response = simulationRepository.sendMessage(
+                    accessToken = accessToken,
+                    sessionId = sessionId,
+                    userText = "", // 체크포인트 선택 시 userText는 빈 문자열
+                    checkpointId = checkpointId,
+                    choiceId = choiceId
+                )
+                
+                if (response.isSuccessful && response.body() != null) {
+                    val messageResponse = response.body()!!
+                    
+                    // 응답 메시지 처리
+                    if (messageResponse.content.isNotEmpty()) {
+                        val botMessage = ChatMessage(
+                            id = UUID.randomUUID().toString(),
+                            text = messageResponse.content,
+                            isUser = false,
+                            createdAt = Instant.now(),
+                            turnCount = _uiState.value.messages.size
+                        )
+                        addMessageWithTypingEffect(botMessage)
+                    }
+                    
+                    // 체크포인트 처리
+                    messageResponse.checkpoint?.let { checkpointMap ->
+                        val cpId = checkpointMap["id"] as? String ?: ""
+                        val choicesList = checkpointMap["choices"] as? List<Map<String, Any>> ?: emptyList()
+                        val choices = choicesList.mapNotNull { choiceMap ->
+                            val id = choiceMap["id"] as? String
+                            val label = choiceMap["label"] as? String
+                            if (id != null && label != null) {
+                                CheckpointChoice(id = id, label = label)
+                            } else null
+                        }
+                        
+                        if (cpId.isNotEmpty() && choices.isNotEmpty()) {
+                            val checkpoint = Checkpoint(
+                                id = cpId,
+                                phase = (checkpointMap["phase"] as? Number)?.toInt(),
+                                choices = choices
+                            )
+                            _uiState.update { 
+                                it.copy(
+                                    checkpoint = checkpoint,
+                                    inputLocked = messageResponse.inputLocked == true
+                                ) 
+                            }
+                        }
+                    } ?: run {
+                        _uiState.update { 
+                            it.copy(
+                                checkpoint = null,
+                                inputLocked = false
+                            ) 
+                        }
+                    }
+                    
+                    // 이벤트 처리
+                    messageResponse.event?.let { event ->
+                        if (event == "END_SIMULATION") {
+                            // 시뮬레이션 종료 처리 - 리포트 화면으로 이동
+                            _uiEffect.send(SimulationUiEffect.NavigateToReport(sessionId))
+                        }
+                    }
+                } else {
+                    val errorMsg = when (response.code()) {
+                        400 -> "잘못된 요청입니다."
+                        404 -> "세션을 찾을 수 없습니다."
+                        500 -> "서버 오류가 발생했습니다."
+                        else -> "선택지 전송에 실패했습니다."
+                    }
+                    _uiState.update { it.copy(isLoading = false) }
+                    _uiEffect.send(SimulationUiEffect.ShowError(errorMsg))
+                }
+            } catch (e: Exception) {
+                val errorMessage = when {
+                    e.message?.contains("Unable to resolve host") == true -> 
+                        "서버에 연결할 수 없습니다."
+                    e.message?.contains("timeout") == true -> 
+                        "서버 응답 시간이 초과되었습니다."
+                    else -> e.message ?: "알 수 없는 오류가 발생했습니다"
+                }
+                _uiState.update { it.copy(isLoading = false) }
+                _uiEffect.send(SimulationUiEffect.ShowError(errorMessage))
+            }
+        }
+    }
+    
     private fun resetConversation() {
         viewModelScope.launch {
-            chatRepository.resetConversation()
             _uiState.update { 
-                SimulationUiState(isConsentGiven = _uiState.value.isConsentGiven) 
+                SimulationUiState(
+                    sessionId = _uiState.value.sessionId,
+                    isConsentGiven = _uiState.value.isConsentGiven
+                ) 
             }
         }
     }
