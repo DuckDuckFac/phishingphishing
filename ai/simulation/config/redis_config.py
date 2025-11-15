@@ -7,15 +7,17 @@ load_dotenv()
 
 def redis_config():
     # 환경 변수에서 값 읽기 (기본값도 같이 지정해두면 더 안전)
-    REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
-    REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
-    REDIS_DATABASE = int(os.getenv("REDIS_DATABASE", "0"))
+    REDIS_HOST = os.getenv("AI_REDIS_HOST", "localhost")
+    REDIS_PORT = int(os.getenv("AI_REDIS_PORT", "6379"))
+    REDIS_DATABASE = int(os.getenv("AI_REDIS_DATABASE", "0"))
+    REDIS_PASSWORD = os.getenv("AI_REDIS_PASSWORD", None)  # 비밀번호가 없으면 None
 
     try:
         rd = redis.Redis(
             host=REDIS_HOST,
             port=REDIS_PORT,
             db=REDIS_DATABASE,
+            password=REDIS_PASSWORD,  # 비밀번호 설정 (None이면 비밀번호 없음)
             decode_responses=True,  # 문자열로 받으면 편함
         )
 
