@@ -6,6 +6,9 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.TelephonyManager
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStore
 import com.sajaguys.phishing.core.settings.SettingsManager
 import kotlinx.coroutines.flow.map
 import com.sajaguys.phishing.platform.call.CallStateObserver
@@ -21,6 +24,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore("settings")
 
 /**
  * 앱 시작 시 알림 채널을 생성하고 ongoing notification을 표시하는 Initializer
