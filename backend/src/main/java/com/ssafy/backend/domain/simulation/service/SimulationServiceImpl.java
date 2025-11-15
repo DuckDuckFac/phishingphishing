@@ -83,7 +83,8 @@ public class SimulationServiceImpl implements SimulationService {
 
             Map<String, Object> requestBody = new HashMap<>();
             requestBody.put("session_id", request.sessionId());
-            requestBody.put("user_text", request.userText());
+            // userText가 null이면 빈 문자열로 처리 (체크포인트 선택 시)
+            requestBody.put("user_text", request.userText() != null ? request.userText() : "");
             if (request.checkpointId() != null) {
                 requestBody.put("checkpoint_id", request.checkpointId());
             }
