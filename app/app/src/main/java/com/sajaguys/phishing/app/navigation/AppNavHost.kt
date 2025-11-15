@@ -82,8 +82,14 @@ fun AppNavHost() {
         composable("login") {
             LoginRoute(
                 onSuccess = {
-                    navController.navigate("home") {
-                        popUpTo("welcome") { inclusive = true }
+                    // 로그인 성공 시 home으로 이동
+                    // home이 백스택에 있으면 popBackStack, 없으면 navigate
+                    if (navController.previousBackStackEntry?.destination?.route == "home") {
+                        navController.popBackStack()
+                    } else {
+                        navController.navigate("home") {
+                            popUpTo("welcome") { inclusive = true }
+                        }
                     }
                 }
             )
@@ -135,6 +141,13 @@ fun AppNavHost() {
                 },
                 onNavigateToPhishingTypes = {
                     navController.navigate("phishingtypes")
+                },
+                onNavigateToLogin = {
+                    navController.navigate("login")
+                },
+                onLoginSuccess = {
+                    // 로그인 성공 시 home 화면에 그대로 유지 (이미 home에 있으므로)
+                    // 세션 상태가 변경되면 자동으로 UI가 업데이트됨
                 }
             )
         }

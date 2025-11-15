@@ -2,7 +2,7 @@ package com.sajaguys.phishing.feature.home.ui.component
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -14,7 +14,10 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun HomeHeader(
+    isLoggedIn: Boolean,
     onSettingsClick: () -> Unit,
+    onLoginClick: () -> Unit,
+    onLogoutClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -29,13 +32,31 @@ fun HomeHeader(
             color = Color.Black
         )
         
-        IconButton(onClick = onSettingsClick) {
-            Icon(
-                imageVector = Icons.Default.Settings,
-                contentDescription = "설정",
-                tint = Color.Gray,
-                modifier = Modifier.size(24.dp)
-            )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 로그인/로그아웃 버튼
+            IconButton(
+                onClick = if (isLoggedIn) onLogoutClick else onLoginClick
+            ) {
+                Icon(
+                    imageVector = if (isLoggedIn) Icons.Default.ExitToApp else Icons.Default.Person,
+                    contentDescription = if (isLoggedIn) "로그아웃" else "로그인",
+                    tint = Color.Gray,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            
+            // 설정 버튼
+            IconButton(onClick = onSettingsClick) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "설정",
+                    tint = Color.Gray,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
         }
     }
 }
