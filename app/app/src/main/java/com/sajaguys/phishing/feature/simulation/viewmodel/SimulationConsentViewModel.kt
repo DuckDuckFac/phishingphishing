@@ -8,6 +8,8 @@ import com.sajaguys.phishing.data.repository.SimulationRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -25,7 +27,27 @@ class SimulationConsentViewModel @Inject constructor(
     val uiState = _uiState.asStateFlow()
     
     init {
-        loadScenarios()
+        // 토큰이 있을 때만 시나리오 로드
+        tokenManager.accessToken
+            .onEach { token ->
+                if (token != null) {
+                    // 이미 로딩 중이 아니고 시나리오가 없을 때만 로드
+                    val currentState = _uiState.value
+                    if (!currentState.isLoading && currentState.scenarios.isEmpty()) {
+                        loadScenarios()
+                    }
+                } else {
+                    // 토큰이 없으면 에러 상태 초기화
+                    _uiState.update { 
+                        it.copy(
+                            isLoading = false,
+                            error = null,
+                            scenarios = emptyList()
+                        ) 
+                    }
+                }
+            }
+            .launchIn(viewModelScope)
     }
     
     /**
@@ -100,6 +122,45 @@ class SimulationConsentViewModel @Inject constructor(
     }
     
     /**
+     * 사용자 프로필 다이얼로그 닫기 및 시뮬레이션 시작
+     */
+    fun confirmUserProfileAndStart(onSuccess: (String, String, String) -> Unit) {
+        val state = _uiState.value
+        val sessionId = state.pendingSessionId
+        val openingLines = state.pendingOpeningLines
+        val scenarioTitle = state.pendingScenarioTitle ?: ""
+        
+        if (sessionId != null && openingLines != null) {
+            _uiState.update { 
+                it.copy(
+                    showUserProfileDialog = false,
+                    userProfile = null,
+                    pendingSessionId = null,
+                    pendingOpeningLines = null,
+                    pendingScenarioTitle = null
+                ) 
+            }
+            onSuccess(sessionId, openingLines, scenarioTitle)
+        }
+    }
+    
+    /**
+     * 사용자 프로필 다이얼로그 닫기 (취소)
+     */
+    fun dismissUserProfileDialog() {
+        _uiState.update { 
+            it.copy(
+                showUserProfileDialog = false,
+                userProfile = null,
+                pendingSessionId = null,
+                pendingOpeningLines = null,
+                pendingScenarioTitle = null,
+                isStarting = false
+            ) 
+        }
+    }
+    
+    /**
      * 시나리오 목록 다시 로드
      */
     fun retryLoadScenarios() {
@@ -142,13 +203,20 @@ class SimulationConsentViewModel @Inject constructor(
                     val responseBody = response.body()!!
                     val sessionId = responseBody.sessionId
                     val openingLines = responseBody.openingLines
+                    val userProfile = responseBody.userProfile
+                    val scenarioTitle = _uiState.value.selectedScenario?.title ?: ""
                     _uiState.update { 
                         it.copy(
                             isStarting = false,
-                            startError = null
+                            startError = null,
+                            userProfile = userProfile,
+                            showUserProfileDialog = true,
+                            pendingSessionId = sessionId,
+                            pendingOpeningLines = openingLines,
+                            pendingScenarioTitle = scenarioTitle
                         ) 
                     }
-                    onSuccess(sessionId, openingLines)
+                    // 다이얼로그에서 확인 버튼을 누르면 confirmUserProfileAndStart 호출
                 } else {
                     val errorMsg = when (response.code()) {
                         400 -> "잘못된 요청입니다. 시나리오 ID를 확인해주세요."
@@ -202,6 +270,11 @@ data class SimulationConsentUiState(
     val isLoading: Boolean = false,
     val isStarting: Boolean = false,
     val error: String? = null,
-    val startError: String? = null
+    val startError: String? = null,
+    val userProfile: Map<String, String>? = null,
+    val showUserProfileDialog: Boolean = false,
+    val pendingSessionId: String? = null,
+    val pendingOpeningLines: String? = null,
+    val pendingScenarioTitle: String? = null
 )
 

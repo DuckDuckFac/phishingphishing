@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
@@ -13,8 +14,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.sajaguys.phishing.feature.simulation.state.SimulationUiEffect
 import com.sajaguys.phishing.feature.simulation.state.SimulationUiEvent
@@ -22,7 +25,9 @@ import com.sajaguys.phishing.feature.simulation.ui.component.ChatBubble
 import com.sajaguys.phishing.feature.simulation.ui.component.ChatInputField
 import com.sajaguys.phishing.feature.simulation.ui.component.DateDivider
 import com.sajaguys.phishing.feature.simulation.ui.component.TypingBubble
+import com.sajaguys.phishing.data.model.Checkpoint
 import com.sajaguys.phishing.feature.simulation.viewmodel.SimulationViewModel
+import com.sajaguys.phishing.ui.theme.BlueNormal
 import com.sajaguys.phishing.ui.theme.RedLight
 import com.sajaguys.phishing.ui.theme.RedNormal
 import kotlinx.coroutines.flow.collectLatest
@@ -36,7 +41,9 @@ import kotlinx.coroutines.launch
 fun SimulationChatRoute(
     sessionId: String,
     openingLines: String,
+    scenarioTitle: String,
     onBackClick: () -> Unit,
+    onNavigateToReport: (String) -> Unit,
     viewModel: SimulationViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -46,7 +53,7 @@ fun SimulationChatRoute(
     
     // 초기 시작 - opening_lines를 첫 메시지로 표시
     LaunchedEffect(sessionId, openingLines) {
-        viewModel.onEvent(SimulationUiEvent.StartSimulationWithOpeningLines(openingLines))
+        viewModel.onEvent(SimulationUiEvent.StartSimulationWithOpeningLines(sessionId, openingLines))
     }
     
     // UiEffect 처리
@@ -66,12 +73,16 @@ fun SimulationChatRoute(
                 is SimulationUiEffect.FocusInput -> {
                     // 입력창 포커스 처리 (필요시)
                 }
+                is SimulationUiEffect.NavigateToReport -> {
+                    onNavigateToReport(effect.sessionId)
+                }
             }
         }
     }
     
     SimulationChatScreen(
         uiState = uiState,
+        scenarioTitle = scenarioTitle,
         onEvent = viewModel::onEvent,
         onBackClick = onBackClick,
         snackbarHostState = snackbarHostState,
@@ -87,6 +98,7 @@ fun SimulationChatRoute(
 @Composable
 fun SimulationChatScreen(
     uiState: com.sajaguys.phishing.feature.simulation.state.SimulationUiState,
+    scenarioTitle: String,
     onEvent: (SimulationUiEvent) -> Unit,
     onBackClick: () -> Unit,
     snackbarHostState: SnackbarHostState,
@@ -102,7 +114,7 @@ fun SimulationChatScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "의심스러운 요구를 거절하는 연습을 하세요",
+                            scenarioTitle.ifEmpty { "의심스러운 요구를 거절하는 연습을 하세요" },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.Gray
                         )
@@ -135,7 +147,11 @@ fun SimulationChatScreen(
             uiState = uiState,
             onEvent = onEvent,
             listState = listState,
-            modifier = Modifier.padding(paddingValues)
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .padding(paddingValues)
+                .padding(top = 8.dp)
         )
     }
 }
@@ -151,6 +167,24 @@ fun SimulationChatContent(
     listState: androidx.compose.foundation.lazy.LazyListState,
     modifier: Modifier = Modifier
 ) {
+    val coroutineScope = rememberCoroutineScope()
+    
+    // 키보드가 열릴 때 최신 메시지로 스크롤
+    val imeInsets = WindowInsets.ime
+    val imeBottom = with(LocalDensity.current) {
+        imeInsets.asPaddingValues().calculateBottomPadding().toPx().toInt()
+    }
+    
+    LaunchedEffect(imeBottom) {
+        if (imeBottom > 0 && uiState.messages.isNotEmpty()) {
+            // 키보드가 열렸을 때
+            coroutineScope.launch {
+                kotlinx.coroutines.delay(150) // 키보드 애니메이션 대기
+                listState.animateScrollToItem(uiState.messages.size - 1)
+            }
+        }
+    }
+    
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -187,7 +221,13 @@ fun SimulationChatContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp)
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 25.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // 날짜 구분선
                 if (uiState.messages.isNotEmpty()) {
@@ -231,15 +271,83 @@ fun SimulationChatContent(
             }
         }
         
-        // 입력 영역
-        ChatInputField(
-            value = uiState.inputText,
-            onValueChange = { onEvent(SimulationUiEvent.UpdateInputText(it)) },
-            onSend = { 
-                onEvent(SimulationUiEvent.SendMessage(uiState.inputText))
-            },
-            enabled = !uiState.isLoading && !uiState.isTyping
-        )
+        // 체크포인트 선택 옵션이 있으면 선택 옵션 표시, 없으면 입력 필드 표시
+        if (uiState.checkpoint != null && uiState.inputLocked) {
+            CheckpointChoiceOptions(
+                checkpoint = uiState.checkpoint,
+                onChoiceSelected = { checkpointId, choiceId ->
+                    onEvent(SimulationUiEvent.SelectCheckpointChoice(checkpointId, choiceId))
+                },
+                enabled = !uiState.isLoading && !uiState.isTyping
+            )
+        } else {
+            ChatInputField(
+                value = uiState.inputText,
+                onValueChange = { onEvent(SimulationUiEvent.UpdateInputText(it)) },
+                onSend = { 
+                    onEvent(SimulationUiEvent.SendMessage(uiState.inputText))
+                },
+                enabled = !uiState.isLoading && !uiState.isTyping && !uiState.inputLocked
+            )
+        }
+    }
+}
+
+/**
+ * 체크포인트 선택 옵션 컴포넌트
+ */
+@Composable
+fun CheckpointChoiceOptions(
+    checkpoint: Checkpoint,
+    onChoiceSelected: (String, String) -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = Color.White,
+        shadowElevation = 8.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "선택지를 선택하세요",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.Gray,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+            
+            checkpoint.choices.forEach { choice ->
+                Button(
+                    onClick = {
+                        if (enabled) {
+                            onChoiceSelected(checkpoint.id, choice.id)
+                        }
+                    },
+                    enabled = enabled,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BlueNormal,
+                        disabledContainerColor = Color(0xFF9E9E9E)
+                    )
+                ) {
+                    Text(
+                        text = choice.label,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White
+                    )
+                }
+            }
+        }
     }
 }
 

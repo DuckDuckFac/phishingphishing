@@ -26,7 +26,7 @@ import com.sajaguys.phishing.ui.theme.BlueNormal
  */
 @Composable
 fun SimulationConsentRoute(
-    onStartSimulation: (String, String) -> Unit, // sessionId, openingLines를 받음
+    onStartSimulation: (String, String, String) -> Unit, // sessionId, openingLines, scenarioTitle를 받음
     onBackClick: () -> Unit
 ) {
     SimulationConsentScreen(
@@ -42,7 +42,7 @@ fun SimulationConsentRoute(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SimulationConsentScreen(
-    onStartSimulation: (String, String) -> Unit, // sessionId, openingLines
+    onStartSimulation: (String, String, String) -> Unit, // sessionId, openingLines, scenarioTitle
     onBackClick: () -> Unit,
     viewModel: SimulationConsentViewModel = hiltViewModel()
 ) {
@@ -78,7 +78,7 @@ fun SimulationConsentScreen(
                 viewModel.startSimulation(
                     scenarioId = scenario.id,
                     onSuccess = { sessionId, openingLines ->
-                        onStartSimulation(sessionId, openingLines)
+                        // 다이얼로그에서 확인 버튼을 누르면 호출됨
                     },
                     onError = { error ->
                         // 에러는 UI 상태에 저장되어 표시됨
@@ -88,6 +88,23 @@ fun SimulationConsentScreen(
             onRetry = { viewModel.retryLoadScenarios() },
             modifier = Modifier.padding(paddingValues)
         )
+        
+        // 사용자 프로필 다이얼로그
+        uiState.userProfile?.let { userProfile ->
+            if (uiState.showUserProfileDialog) {
+                UserProfileDialog(
+                    userProfile = userProfile,
+                    onConfirm = {
+                        viewModel.confirmUserProfileAndStart { sessionId, openingLines, scenarioTitle ->
+                            onStartSimulation(sessionId, openingLines, scenarioTitle)
+                        }
+                    },
+                    onDismiss = {
+                        viewModel.dismissUserProfileDialog()
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -307,6 +324,96 @@ private fun SimulationCategoryCard(
                 }
             }
         }
+    }
+}
+
+/**
+ * 사용자 프로필 정보를 표시하는 다이얼로그
+ */
+@Composable
+fun UserProfileDialog(
+    userProfile: Map<String, String>,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "현재 체험자의 정보입니다",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // 이름
+                userProfile["name"]?.let { name ->
+                    ProfileInfoRow(label = "이름", value = name)
+                }
+                
+                // 성별
+                userProfile["gender"]?.let { gender ->
+                    ProfileInfoRow(label = "성별", value = gender)
+                }
+                
+                // 연령대
+                userProfile["age"]?.let { age ->
+                    ProfileInfoRow(label = "연령대", value = age)
+                }
+                
+                // 주민번호
+                userProfile["ssn"]?.let { ssn ->
+                    ProfileInfoRow(label = "주민번호", value = ssn)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BlueNormal
+                )
+            ) {
+                Text("확인")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("취소")
+            }
+        },
+        shape = RoundedCornerShape(16.dp)
+    )
+}
+
+/**
+ * 프로필 정보 행 컴포넌트
+ */
+@Composable
+private fun ProfileInfoRow(
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.Gray
+        )
+        Text(
+            text = value,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.Black
+        )
     }
 }
 
