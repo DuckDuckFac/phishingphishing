@@ -423,5 +423,10 @@ gitattributes
 *.onnx
 *.data
 *.jinja
-
-.md
+license
+*.db
+*.gguf
+*.gitattributes
+*.onnx_data
+*.model
+*.txt
