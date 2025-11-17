@@ -26,7 +26,8 @@ limiter = Limiter(key_func=get_remote_address, default_limits=["200/hour"])
 app = FastAPI(
     title="M4A STT Service",
     description="안드로이드에서 받은 손상된 .m4a 파일을 복원하고 STT를 수행하는 서비스",
-    version="1.0.0"
+    version="1.0.0",
+    root_path="/stt"  # Caddy의 /stt/* 경로와 매핑 (Swagger UI도 자동 적용)
 )
 
 # Rate Limit 초과 에러 핸들러 등록
