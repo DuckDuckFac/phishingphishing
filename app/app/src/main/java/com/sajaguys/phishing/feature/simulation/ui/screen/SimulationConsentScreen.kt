@@ -7,7 +7,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -204,12 +207,15 @@ fun SimulationConsentContent(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     uiState.scenarios.forEachIndexed { index, scenario ->
+                        val isSoon = scenario.id.startsWith("soon")
                         SimulationCategoryCard(
+                            scenarioId = scenario.id,
                             title = scenario.title,
                             summary = scenario.summary,
                             icon = getIconForScenario(scenario),
-                            isEnabled = !uiState.isStarting,
+                            isEnabled = !uiState.isStarting && !isSoon,
                             isLoading = uiState.isStarting && uiState.selectedScenario?.id == scenario.id,
+                            isSoon = isSoon,
                             onClick = { onScenarioClick(scenario) },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -224,28 +230,42 @@ fun SimulationConsentContent(
  * 시나리오에 따라 아이콘 반환
  */
 private fun getIconForScenario(scenario: com.sajaguys.phishing.data.model.ScenarioItem): androidx.compose.ui.graphics.vector.ImageVector {
-    // 시나리오 제목이나 ID에 따라 아이콘 결정
+    // 시나리오 ID와 제목에 따라 아이콘 결정
     return when {
-        scenario.title.contains("기관") || scenario.id.contains("institution") -> Icons.Default.AccountBalance
-        scenario.title.contains("가족") || scenario.id.contains("family") -> Icons.Default.People
-        else -> Icons.Default.AccountBalance // 기본값
+        // 검찰/수사기관
+        scenario.id.contains("agency") || scenario.title.contains("검찰") || scenario.title.contains("수사관") -> Icons.Default.Gavel
+        // 은행
+        scenario.id.contains("bank") || scenario.title.contains("은행") -> Icons.Default.AccountBalance
+        // 카드 관련
+        scenario.id.contains("card") || scenario.title.contains("카드") -> Icons.Default.CreditCard
+        // 배송 관련
+        scenario.id.contains("delivery") || scenario.title.contains("배송") -> Icons.Default.LocalShipping
+        // 가족 사칭
+        scenario.id.contains("family") || scenario.title.contains("가족") -> Icons.Default.People
+        // 딥보이스피싱
+        scenario.id.contains("deepvoice") || scenario.title.contains("딥보이스") -> Icons.Default.People
+        // 기본값 (기관 사칭)
+        else -> Icons.Default.AccountBalance
     }
 }
 
 @Composable
 private fun SimulationCategoryCard(
+    scenarioId: String,
     title: String,
     summary: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     isEnabled: Boolean,
     isLoading: Boolean = false,
+    isSoon: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cardColor = if (isEnabled) Color.White else Color(0xFFF5F5F5)
     val iconColor = if (isEnabled) Color.Black else Color(0xFF9E9E9E)
     val textColor = if (isEnabled) Color.Black else Color(0xFF9E9E9E)
-    val buttonColor = if (isEnabled) BlueNormal else Color(0xFF9E9E9E)
+    val buttonColor = if (isSoon) Color(0xFF9E9E9E) else if (isEnabled) BlueNormal else Color(0xFF9E9E9E)
+    val buttonText = if (isSoon) "준비중입니다." else "체험 시작하기"
     
     Card(
         modifier = modifier
@@ -298,7 +318,7 @@ private fun SimulationCategoryCard(
             // 체험 시작하기 버튼
             Button(
                 onClick = onClick,
-                enabled = isEnabled && !isLoading,
+                enabled = isEnabled && !isLoading && !isSoon,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
@@ -316,7 +336,7 @@ private fun SimulationCategoryCard(
                     )
                 } else {
                     Text(
-                        text = "체험 시작하기",
+                        text = buttonText,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
