@@ -12,6 +12,8 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
 import com.sajaguys.phishing.MainActivity
+import com.sajaguys.phishing.core.settings.SettingsManager
+import kotlinx.coroutines.runBlocking
 
 /**
  * 통화 중 화면 위에 오버레이를 표시하는 서비스
@@ -20,10 +22,12 @@ import com.sajaguys.phishing.MainActivity
 class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var overlayView: View? = null
+    private lateinit var settingsManager: SettingsManager
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        settingsManager = SettingsManager(this)
         showOverlay()
     }
 
@@ -32,6 +36,16 @@ class OverlayService : Service() {
             android.util.Log.w("OverlayService", "Overlay permission not granted")
             stopSelf()
             return
+        }
+
+        // 설정 확인: 보이스 피싱 탐지가 비활성화되어 있으면 오버레이를 표시하지 않음
+        runBlocking {
+            val isEnabled = settingsManager.getVoicePhishingDetectionEnabled()
+            if (!isEnabled) {
+                android.util.Log.d("OverlayService", "Voice phishing detection is disabled, skipping overlay")
+                stopSelf()
+                return@runBlocking
+            }
         }
 
         try {
