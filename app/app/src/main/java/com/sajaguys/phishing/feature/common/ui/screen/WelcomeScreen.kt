@@ -95,7 +95,7 @@ fun WelcomeScreen(
                 .padding(bottom = 16.dp)
         ) {
             Text(
-                text = "피싱 감지 테스트",
+                text = "피싱 감지 테스트 (LLM)",
                 style = MaterialTheme.typography.titleMedium
             )
         }

@@ -19,6 +19,8 @@ import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionReportS
 import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
 import com.sajaguys.phishing.feature.phishingtypes.ui.screen.PhishingTypesRoute
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
+import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingRoute
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.sajaguys.phishing.feature.settings.ui.screen.SettingsRoute
 import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationChatRoute
 import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationReportRoute
@@ -59,7 +61,7 @@ fun AppNavHost() {
                     navController.navigate("recording-intro") 
                 },
                 onTestPhishing = { 
-                    navController.navigate("phishing-test") 
+                    navController.navigate("phishing") 
                 },
                 onTestStt = {
                     navController.navigate("stt-test")
@@ -111,6 +113,12 @@ fun AppNavHost() {
         
         composable("phishing-test") {
             PhishingDetectionScreen()
+        }
+
+        // 신설: LLM 기반 텍스트 판정 화면
+        composable("phishing") {
+            val vm = hiltViewModel<com.sajaguys.phishing.feature.phishing.ui.screen.PhishingViewModel>()
+            PhishingRoute(viewModel = vm)
         }
         
         composable("stt-test") {

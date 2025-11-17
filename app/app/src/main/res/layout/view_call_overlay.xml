@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="horizontal"
+    android:paddingStart="20dp"
+    android:paddingEnd="20dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="14dp"
+    android:background="@drawable/bg_overlay_rounded"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:elevation="12dp"
+    android:gravity="center"
+    android:minHeight="52dp">
+
+    <TextView
+        android:id="@+id/tvStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="피싱피싱에서 실시간 통화 감지중입니다."
+        android:textColor="#8B4513"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:gravity="center"
+        android:letterSpacing="0.02"
+        android:maxLines="2"
+        android:ellipsize="end" />
+
+</LinearLayout>
+
