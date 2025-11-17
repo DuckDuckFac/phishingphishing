@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -272,7 +273,7 @@ fun SimulationChatContent(
         }
         
         // 체크포인트 선택 옵션이 있으면 선택 옵션 표시, 없으면 입력 필드 표시
-        if (uiState.checkpoint != null && uiState.inputLocked) {
+        if (uiState.checkpoint != null && uiState.checkpoint.choices.isNotEmpty()) {
             CheckpointChoiceOptions(
                 checkpoint = uiState.checkpoint,
                 onChoiceSelected = { checkpointId, choiceId ->
@@ -314,14 +315,6 @@ fun CheckpointChoiceOptions(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "선택지를 선택하세요",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color.Gray,
-                modifier = Modifier.padding(bottom = 4.dp)
-            )
-            
             checkpoint.choices.forEach { choice ->
                 Button(
                     onClick = {
@@ -332,22 +325,37 @@ fun CheckpointChoiceOptions(
                     enabled = enabled,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .defaultMinSize(minHeight = 64.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BlueNormal,
                         disabledContainerColor = Color(0xFF9E9E9E)
-                    )
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     Text(
-                        text = choice.label,
+                        text = formatChoiceText(choice.label),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color.White
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 22.sp
                     )
                 }
             }
         }
     }
+}
+
+/**
+ * 선택지 텍스트 포맷팅: ",", ".", "하거나" 뒤에 줄바꿈 추가
+ */
+private fun formatChoiceText(text: String): String {
+    return text
+        .replace(",", ",\n")
+        .replace(".", ".\n")
+        .replace("하거나", "하거나\n")
+        .replace("\n\n", "\n") // 연속된 줄바꿈 제거
+        .trim()
 }
 
