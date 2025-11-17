@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 배경색: 방패 색상에 맞춘 골드/노란색 (FFD700 = 골드) -->
+    <solid android:color="#FFD700" />
+    <!-- 모서리 둥글기 -->
+    <corners android:radius="20dp" />
+    <!-- 테두리: 갈색 (방패 테두리 색상) -->
+    <stroke
+        android:width="2dp"
+        android:color="#8B4513" />
+</shape>
+

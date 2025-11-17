@@ -19,6 +19,8 @@ import com.sajaguys.phishing.feature.detectionhistory.ui.screen.DetectionReportS
 import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
 import com.sajaguys.phishing.feature.phishingtypes.ui.screen.PhishingTypesRoute
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
+import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingRoute
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.sajaguys.phishing.feature.settings.ui.screen.SettingsRoute
 import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationChatRoute
 import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationReportRoute
@@ -35,23 +37,9 @@ fun AppNavHost() {
     val navController = rememberNavController()
     val session = rememberSessionState()
     
-    // 세션 상태가 변경되면 자동으로 네비게이션 (home에서 로그아웃 시에만 welcome으로 이동)
-    LaunchedEffect(session.isLoggedIn) {
-        val currentRoute = navController.currentBackStackEntry?.destination?.route
-        // 초기 로딩 중이거나 백스택이 비어있을 때는 처리하지 않음
-        if (currentRoute == null) return@LaunchedEffect
-        
-        // 로그아웃 시 home에서 welcome으로 이동
-        if (!session.isLoggedIn && currentRoute == "home") {
-            navController.navigate("welcome") {
-                popUpTo("home") { inclusive = true }
-            }
-        }
-    }
-    
     NavHost(
         navController = navController,
-        startDestination = "welcome" // 항상 welcome부터 시작
+        startDestination = "home" // 앱 시작 시 바로 home 화면으로 이동
     ) {
         composable("welcome") {
             WelcomeScreen(
@@ -59,7 +47,7 @@ fun AppNavHost() {
                     navController.navigate("recording-intro") 
                 },
                 onTestPhishing = { 
-                    navController.navigate("phishing-test") 
+                    navController.navigate("phishing") 
                 },
                 onTestStt = {
                     navController.navigate("stt-test")
@@ -88,7 +76,7 @@ fun AppNavHost() {
                         navController.popBackStack()
                     } else {
                         navController.navigate("home") {
-                            popUpTo("welcome") { inclusive = true }
+                            popUpTo("login") { inclusive = true }
                         }
                     }
                 }
@@ -111,6 +99,12 @@ fun AppNavHost() {
         
         composable("phishing-test") {
             PhishingDetectionScreen()
+        }
+
+        // 신설: LLM 기반 텍스트 판정 화면
+        composable("phishing") {
+            val vm = hiltViewModel<com.sajaguys.phishing.feature.phishing.ui.screen.PhishingViewModel>()
+            PhishingRoute(viewModel = vm)
         }
         
         composable("stt-test") {
