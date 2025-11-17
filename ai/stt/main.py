@@ -48,6 +48,7 @@ async def repair_m4a_with_untrunc(corrupted_file_path: str, reference_file_path:
     Returns:
         bool: 복원 성공 여부
     """
+    temp_mp4_file = None
     try:
         logger.info(f"Repairing {corrupted_file_path} with reference {reference_file_path}")
 
@@ -67,14 +68,10 @@ async def repair_m4a_with_untrunc(corrupted_file_path: str, reference_file_path:
         # ponchio/untrunc는 확장자를 제거하고 _fixed.mp4를 붙임
         # 예: /path/file.m4a -> /path/file_fixed.mp4
         base_path = os.path.splitext(corrupted_file_path)[0]
-        auto_generated_file = f"{base_path}_fixed.mp4"
-        if not os.path.exists(auto_generated_file):
-            logger.error(f"Repaired file not found at {auto_generated_file}")
+        temp_mp4_file = f"{base_path}_fixed.mp4"
+        if not os.path.exists(temp_mp4_file):
+            logger.error(f"Repaired file not found at {temp_mp4_file}")
             return False
-
-        # 자동 생성된 파일을 원하는 이름으로 이동
-        if auto_generated_file != output_file_path:
-            os.rename(auto_generated_file, output_file_path)
 
         # stdout에서 실제 복원 성공 여부 확인
         # "Could not open file" 또는 에러 메시지 확인
@@ -82,15 +79,41 @@ async def repair_m4a_with_untrunc(corrupted_file_path: str, reference_file_path:
             logger.warning("Untrunc failed to repair file")
             return False
 
-        logger.info(f"Successfully repaired file: {output_file_path}")
+        # ffmpeg로 오디오만 추출 (비디오 트랙 제거)
+        # -vn: 비디오 제외, -acodec copy: 오디오 재인코딩 없이 복사
+        logger.info(f"Extracting audio from {temp_mp4_file} to {output_file_path}")
+        ffmpeg_result = subprocess.run(
+            ["ffmpeg", "-i", temp_mp4_file, "-vn", "-acodec", "copy", output_file_path, "-y"],
+            capture_output=True,
+            text=True,
+            timeout=60
+        )
+
+        if ffmpeg_result.returncode != 0:
+            logger.error(f"FFmpeg audio extraction failed: {ffmpeg_result.stderr}")
+            return False
+
+        if not os.path.exists(output_file_path):
+            logger.error(f"Audio extraction failed - output file not found at {output_file_path}")
+            return False
+
+        logger.info(f"Successfully repaired and extracted audio: {output_file_path}")
         return True
 
     except subprocess.TimeoutExpired:
-        logger.error("Untrunc process timed out")
+        logger.error("Process timed out")
         return False
     except Exception as e:
         logger.error(f"Error during file repair: {str(e)}")
         return False
+    finally:
+        # 임시 MP4 파일 정리
+        if temp_mp4_file and os.path.exists(temp_mp4_file):
+            try:
+                os.remove(temp_mp4_file)
+                logger.info(f"Cleaned up temp file: {temp_mp4_file}")
+            except Exception as e:
+                logger.warning(f"Failed to cleanup temp file {temp_mp4_file}: {str(e)}")
 
 
 async def transcribe_with_gms_whisper(audio_file_path: str) -> Optional[dict]:
@@ -219,10 +242,8 @@ async def repair_only(background_tasks: BackgroundTasks, file: UploadFile = File
                 detail=f"Reference m4a file not found at {REFERENCE_M4A_PATH}"
             )
 
-        # 3. untrunc로 파일 복원
-        # ponchio/untrunc는 MP4 컨테이너로 저장하므로 .mp4 확장자 사용
-        base_filename = Path(file.filename).stem
-        repaired_file_path = TEMP_DIR / f"repaired_{base_filename}.mp4"
+        # 3. untrunc로 파일 복원 (ffmpeg로 오디오 추출)
+        repaired_file_path = TEMP_DIR / f"repaired_{file.filename}"
         logger.info(f"Attempting to repair m4a file with untrunc")
 
         repair_success = await repair_m4a_with_untrunc(
@@ -244,10 +265,13 @@ async def repair_only(background_tasks: BackgroundTasks, file: UploadFile = File
         # 5. 복원된 파일 반환 (백그라운드에서 정리)
         background_tasks.add_task(cleanup_file, str(repaired_file_path))
 
+        # 파일명 생성 (확장자 제거)
+        base_filename = Path(file.filename).stem
+
         return FileResponse(
             path=str(repaired_file_path),
-            media_type="video/mp4",
-            filename=f"repaired_{base_filename}.mp4"
+            media_type="audio/m4a",
+            filename=f"repaired_{base_filename}.m4a"
         )
 
     except HTTPException:
