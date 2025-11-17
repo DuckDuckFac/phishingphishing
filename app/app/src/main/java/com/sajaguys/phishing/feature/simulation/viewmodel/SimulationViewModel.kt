@@ -143,7 +143,11 @@ class SimulationViewModel @Inject constructor(
                     
                     // 체크포인트 처리
                     messageResponse.checkpoint?.let { checkpointMap ->
-                        val checkpointId = checkpointMap["id"] as? String ?: ""
+                        // checkpoint에 id가 없으면 phase_index를 checkpointId로 사용
+                        val checkpointId = (checkpointMap["id"] as? String) 
+                            ?: (checkpointMap["phase_index"] as? Number)?.toString() 
+                            ?: ""
+                        val phaseIndex = (checkpointMap["phase_index"] as? Number)?.toInt()
                         val choicesList = checkpointMap["choices"] as? List<Map<String, Any>> ?: emptyList()
                         val choices = choicesList.mapNotNull { choiceMap ->
                             val id = choiceMap["id"] as? String
@@ -156,13 +160,22 @@ class SimulationViewModel @Inject constructor(
                         if (checkpointId.isNotEmpty() && choices.isNotEmpty()) {
                             val checkpoint = Checkpoint(
                                 id = checkpointId,
-                                phase = (checkpointMap["phase"] as? Number)?.toInt(),
+                                phase = phaseIndex,
                                 choices = choices
                             )
+                            // choices가 있으면 자동으로 inputLocked를 true로 설정
                             _uiState.update { 
                                 it.copy(
                                     checkpoint = checkpoint,
-                                    inputLocked = messageResponse.inputLocked == true
+                                    inputLocked = true
+                                ) 
+                            }
+                        } else {
+                            // checkpoint가 있지만 choices가 없으면 입력 잠금 해제
+                            _uiState.update { 
+                                it.copy(
+                                    checkpoint = null,
+                                    inputLocked = false
                                 ) 
                             }
                         }
@@ -309,7 +322,11 @@ class SimulationViewModel @Inject constructor(
                     
                     // 체크포인트 처리
                     messageResponse.checkpoint?.let { checkpointMap ->
-                        val cpId = checkpointMap["id"] as? String ?: ""
+                        // checkpoint에 id가 없으면 phase_index를 checkpointId로 사용
+                        val cpId = (checkpointMap["id"] as? String) 
+                            ?: (checkpointMap["phase_index"] as? Number)?.toString() 
+                            ?: ""
+                        val phaseIndex = (checkpointMap["phase_index"] as? Number)?.toInt()
                         val choicesList = checkpointMap["choices"] as? List<Map<String, Any>> ?: emptyList()
                         val choices = choicesList.mapNotNull { choiceMap ->
                             val id = choiceMap["id"] as? String
@@ -322,13 +339,22 @@ class SimulationViewModel @Inject constructor(
                         if (cpId.isNotEmpty() && choices.isNotEmpty()) {
                             val checkpoint = Checkpoint(
                                 id = cpId,
-                                phase = (checkpointMap["phase"] as? Number)?.toInt(),
+                                phase = phaseIndex,
                                 choices = choices
                             )
+                            // choices가 있으면 자동으로 inputLocked를 true로 설정
                             _uiState.update { 
                                 it.copy(
                                     checkpoint = checkpoint,
-                                    inputLocked = messageResponse.inputLocked == true
+                                    inputLocked = true
+                                ) 
+                            }
+                        } else {
+                            // checkpoint가 있지만 choices가 없으면 입력 잠금 해제
+                            _uiState.update { 
+                                it.copy(
+                                    checkpoint = null,
+                                    inputLocked = false
                                 ) 
                             }
                         }
