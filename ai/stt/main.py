@@ -51,26 +51,36 @@ async def repair_m4a_with_untrunc(corrupted_file_path: str, reference_file_path:
     try:
         logger.info(f"Repairing {corrupted_file_path} with reference {reference_file_path}")
 
-        # untrunc 실행: untrunc [reference_file] [corrupted_file] -o [output_file]
-        # 또는 untrunc -r [reference_file] [corrupted_file]
-        # untrunc 버전에 따라 명령어가 다를 수 있음
-
-        # 최신 버전의 untrunc 사용 (출력 파일 지정)
+        # untrunc 실행: untrunc [options] <reference_file> <corrupted_file>
+        # -dst: 출력 파일 위치 지정
         result = subprocess.run(
-            ["untrunc", "-r", reference_file_path, corrupted_file_path, "-o", output_file_path],
+            ["untrunc", "-dst", output_file_path, reference_file_path, corrupted_file_path],
             capture_output=True,
             text=True,
             timeout=300  # 5분 타임아웃
         )
 
+        # untrunc 출력 로깅 (디버깅용)
+        if result.stdout:
+            logger.info(f"Untrunc stdout: {result.stdout}")
+        if result.stderr:
+            logger.warning(f"Untrunc stderr: {result.stderr}")
+
         if result.returncode != 0:
-            logger.error(f"Untrunc failed: {result.stderr}")
+            logger.error(f"Untrunc failed with return code {result.returncode}")
             return False
 
         # 복원된 파일이 생성되었는지 확인
         if not os.path.exists(output_file_path):
             logger.error(f"Repaired file not found at {output_file_path}")
             return False
+
+        # stdout에서 실제 복원 성공 여부 확인
+        # "Found 0 packets" 또는 "Duration of mp4a:  (0 ms)" 패턴 확인
+        if result.stdout:
+            if "Found 0 packets" in result.stdout or "(0 ms)" in result.stdout:
+                logger.warning("Untrunc created file but found 0 packets - repair failed")
+                return False
 
         logger.info(f"Successfully repaired file: {output_file_path}")
         return True
