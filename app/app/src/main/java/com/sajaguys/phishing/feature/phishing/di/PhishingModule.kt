@@ -5,8 +5,10 @@ import androidx.room.Room
 import com.sajaguys.phishing.core.data.local.db.AppDatabase
 import com.sajaguys.phishing.core.data.ml.*
 import com.sajaguys.phishing.core.data.repository.PhishingDetectionRepositoryImpl
+import com.sajaguys.phishing.core.data.repository.TodayCallRepositoryImpl
 import com.sajaguys.phishing.core.data.repository.TranscriptionRepositoryImpl
 import com.sajaguys.phishing.core.domain.repository.PhishingDetectionRepository
+import com.sajaguys.phishing.core.domain.repository.TodayCallRepository
 import com.sajaguys.phishing.core.domain.repository.TranscriptionRepository
 import dagger.Module
 import dagger.Provides
@@ -100,5 +102,16 @@ object PhishingModule {
         detectionManager: PhishingDetectionManager
     ): PhishingDetectionRepository {
         return PhishingDetectionRepositoryImpl(detectionManager)
+    }
+    
+    /**
+     * 오늘 통화 내역 Repository 제공
+     */
+    @Provides
+    @Singleton
+    fun provideTodayCallRepository(
+        @ApplicationContext context: Context
+    ): TodayCallRepository {
+        return TodayCallRepositoryImpl(context)
     }
 }

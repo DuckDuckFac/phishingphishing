@@ -31,7 +31,8 @@ import javax.inject.Singleton
 class RealtimeAnalysisRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val sttRepository: SttRepository,
-    private val phishingDetectionRepository: PhishingDetectionRepository
+    private val phishingDetectionRepository: PhishingDetectionRepository,
+    private val transcriptionRepository: com.sajaguys.phishing.core.domain.repository.TranscriptionRepository
 ) : RealtimeAnalysisRepository {
     
     private var analysisJob: Job? = null
@@ -176,6 +177,27 @@ class RealtimeAnalysisRepositoryImpl @Inject constructor(
     
     override suspend fun stopRealtimeAnalysis() {
         Log.d(TAG, "실시간 분석 종료")
+        
+        // 통화 종료 시 최종 결과 저장
+        val finalText = accumulatedText.toString()
+        if (finalText.isNotEmpty() && currentCallId.isNotEmpty()) {
+            try {
+                // 최종 위험도 계산
+                val finalRiskScore = if (finalText.length >= MIN_TEXT_LENGTH_FOR_ANALYSIS) {
+                    phishingDetectionRepository.detectQuick(finalText)
+                } else {
+                    0f
+                }
+                
+                // DB에 저장
+                transcriptionRepository.save(currentCallId, finalText, finalRiskScore)
+                Log.d(TAG, "통화 결과 저장 완료: callId=$currentCallId, 위험도=$finalRiskScore, 텍스트 길이=${finalText.length}")
+            } catch (e: Exception) {
+                Log.e(TAG, "통화 결과 저장 실패", e)
+            }
+        } else {
+            Log.d(TAG, "저장할 데이터가 없음: 텍스트 길이=${finalText.length}, callId=$currentCallId")
+        }
         
         fileMonitor = null
         analysisScope?.cancel()

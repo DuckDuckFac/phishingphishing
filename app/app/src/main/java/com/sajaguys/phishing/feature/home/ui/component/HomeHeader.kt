@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 fun HomeHeader(
     isLoggedIn: Boolean,
     onSettingsClick: () -> Unit,
+    onWelcomeClick: () -> Unit,
     onLoginClick: () -> Unit,
     onLogoutClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -36,6 +37,16 @@ fun HomeHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            TextButton(
+                onClick = onWelcomeClick
+            ) {
+                Text(
+                    text = "모델 테스트",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            
             // 로그인/로그아웃 버튼
             IconButton(
                 onClick = if (isLoggedIn) onLogoutClick else onLoginClick

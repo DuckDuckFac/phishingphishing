@@ -127,6 +127,9 @@ fun AppNavHost() {
                 onNavigateToSettings = {
                     navController.navigate("settings")
                 },
+                onNavigateToWelcome = {
+                    navController.navigate("welcome")
+                },
                 onNavigateToSimulation = {
                     navController.navigate("simulation-consent")
                 },

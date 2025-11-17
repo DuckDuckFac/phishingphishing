@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 fun HomeScreen(
     onNavigateToDetectionHistory: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToWelcome: () -> Unit = {},
     onNavigateToSimulation: () -> Unit = {},
     onNavigateToCountermeasure: () -> Unit = {},
     onNavigateToPhishingTypes: () -> Unit = {},
@@ -53,6 +54,11 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsState()
     val session = rememberSessionState()
     var showLoginRequiredDialog by remember { mutableStateOf(false) }
+    
+    // 화면이 포커스를 받을 때마다 통계 새로고침
+    LaunchedEffect(Unit) {
+        viewModel.refreshCounts()
+    }
     
     // 이미지 캐러셀용 페이저 상태 (나중에 실제 이미지 리스트로 교체)
     val pagerState = rememberPagerState(pageCount = { 3 }) // TODO: 실제 이미지 개수로 변경
@@ -79,6 +85,7 @@ fun HomeScreen(
         HomeHeader(
             isLoggedIn = session.isLoggedIn,
             onSettingsClick = onNavigateToSettings,
+            onWelcomeClick = onNavigateToWelcome,
             onLoginClick = {
                 // 로그인 화면을 거치지 않고 바로 카카오 로그인 처리
                 loginViewModel.loginWithKakao(onSuccess = onLoginSuccess)
