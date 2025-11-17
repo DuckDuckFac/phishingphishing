@@ -26,17 +26,8 @@ class PhishingApplication : Application() {
             android.util.Log.e("PhishingApplication", "ONNX 모델 초기화 실패: ${e.message}", e)
         }
 
-        // 통화 상태 감지 시작 (READ_PHONE_STATE 권한이 있는 경우에만)
-        if (ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.READ_PHONE_STATE
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            CallMonitor.start(this)
-            android.util.Log.d("PhishingApplication", "CallMonitor started")
-        } else {
-            android.util.Log.w("PhishingApplication", "READ_PHONE_STATE permission not granted, CallMonitor not started")
-        }
+        // CallMonitor는 PermissionRequester에서 권한 부여 후 시작됨
+        // (Application onCreate 시점에는 권한이 아직 없을 수 있음)
     }
 
     override fun onTerminate() {
