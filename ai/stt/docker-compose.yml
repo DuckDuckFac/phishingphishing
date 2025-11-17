@@ -1,0 +1,33 @@
+services:
+  m4a-stt:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: m4a-stt-service
+    ports:
+      - "8000:8000"
+    environment:
+      - STT_API_KEY=${STT_API_KEY}
+      - STT_API_URL=${STT_API_URL:-https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions}
+      - REFERENCE_M4A_PATH=/app/reference.m4a
+    volumes:
+      # 참조 파일 마운트 (필수)
+      - ./reference.m4a:/app/reference.m4a:ro
+      # 임시 파일 디렉토리 (선택사항 - 디버깅용)
+      # - ./temp:/app/temp
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    # 리소스 제한 (선택사항)
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '1'
+          memory: 1G
