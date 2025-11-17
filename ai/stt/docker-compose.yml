@@ -9,6 +9,7 @@ services:
     environment:
       - STT_API_KEY=${STT_API_KEY}
       - STT_API_URL=${STT_API_URL:-https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions}
+      - STT_SERVICE_API_KEY=${STT_SERVICE_API_KEY}
       - REFERENCE_M4A_PATH=/app/reference.m4a
     volumes:
       # 참조 파일 마운트 (필수)

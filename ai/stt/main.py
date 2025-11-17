@@ -1,4 +1,4 @@
-from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks
+from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Header, Depends
 from fastapi.responses import JSONResponse, FileResponse
 import os
 import tempfile
@@ -30,10 +30,36 @@ STT_API_KEY = os.getenv("STT_API_KEY")
 STT_API_URL = os.getenv("STT_API_URL", "https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions")
 # 스크립트 디렉토리 기준 상대 경로 (어디서 실행해도 동일하게 동작)
 REFERENCE_M4A_PATH = os.getenv("REFERENCE_M4A_PATH", str(SCRIPT_DIR / "reference.m4a"))
+# STT 서비스 보호용 API Key
+STT_SERVICE_API_KEY = os.getenv("STT_SERVICE_API_KEY")
 
 # 임시 파일 저장 디렉토리 (스크립트 디렉토리 기준)
 TEMP_DIR = SCRIPT_DIR / "temp"
 TEMP_DIR.mkdir(exist_ok=True)
+
+
+async def verify_api_key(x_api_key: str = Header(..., description="API Key for authentication")):
+    """
+    API Key 검증 함수
+
+    Args:
+        x_api_key: 요청 헤더의 X-API-Key 값
+
+    Raises:
+        HTTPException: API Key가 유효하지 않은 경우
+    """
+    if not STT_SERVICE_API_KEY:
+        logger.warning("STT_SERVICE_API_KEY not configured - API is unprotected!")
+        return  # API Key가 설정되지 않았으면 인증 스킵 (개발 환경)
+
+    if x_api_key != STT_SERVICE_API_KEY:
+        logger.warning(f"Invalid API key attempt: {x_api_key[:10]}...")
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid API key"
+        )
+
+    return True
 
 
 async def repair_m4a_with_untrunc(corrupted_file_path: str, reference_file_path: str, output_file_path: str) -> bool:
@@ -185,11 +211,12 @@ async def root():
 
 @app.get("/health")
 async def health_check():
-    """헬스 체크 엔드포인트"""
+    """헬스 체크 엔드포인트 (인증 불필요)"""
     return {
         "status": "healthy",
         "stt_api_configured": STT_API_KEY is not None,
-        "reference_file_exists": os.path.exists(REFERENCE_M4A_PATH)
+        "reference_file_exists": os.path.exists(REFERENCE_M4A_PATH),
+        "api_key_protection": STT_SERVICE_API_KEY is not None
     }
 
 
@@ -203,7 +230,7 @@ def cleanup_file(file_path: str):
         logger.warning(f"Failed to cleanup {file_path}: {str(e)}")
 
 
-@app.post("/stt/repair")
+@app.post("/stt/repair", dependencies=[Depends(verify_api_key)])
 async def repair_only(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     """
     손상된 .m4a 파일을 untrunc로 복원만 수행하는 엔드포인트
@@ -308,7 +335,7 @@ async def repair_only(background_tasks: BackgroundTasks, file: UploadFile = File
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
 
-@app.post("/stt/repair-and-transcribe")
+@app.post("/stt/repair-and-transcribe", dependencies=[Depends(verify_api_key)])
 async def repair_and_transcribe(file: UploadFile = File(...)):
     """
     손상된 오디오 파일을 복원하고 STT를 수행하는 엔드포인트
