@@ -1,4 +1,4 @@
-from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Header, Depends
+from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Header, Depends, Request
 from fastapi.responses import JSONResponse, FileResponse
 import os
 import tempfile
@@ -8,6 +8,9 @@ from pathlib import Path
 import logging
 from typing import Optional
 from dotenv import load_dotenv
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 
 # 환경 변수 로드
 load_dotenv()
@@ -16,11 +19,19 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# Rate Limiter 설정 (IP 기반)
+# 같은 와이파이를 사용하는 여러 사용자를 고려하여 여유있게 설정
+limiter = Limiter(key_func=get_remote_address, default_limits=["200/hour"])
+
 app = FastAPI(
     title="M4A STT Service",
     description="안드로이드에서 받은 손상된 .m4a 파일을 복원하고 STT를 수행하는 서비스",
     version="1.0.0"
 )
+
+# Rate Limit 초과 에러 핸들러 등록
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # 스크립트 디렉토리 (main.py가 있는 위치)
 SCRIPT_DIR = Path(__file__).parent.absolute()
@@ -231,7 +242,8 @@ def cleanup_file(file_path: str):
 
 
 @app.post("/stt/repair", dependencies=[Depends(verify_api_key)])
-async def repair_only(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
+@limiter.limit("30/minute")  # IP당 분당 30회 제한 (같은 와이파이 사용자 고려)
+async def repair_only(request: Request, background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     """
     손상된 .m4a 파일을 untrunc로 복원만 수행하는 엔드포인트
 
@@ -336,7 +348,8 @@ async def repair_only(background_tasks: BackgroundTasks, file: UploadFile = File
 
 
 @app.post("/stt/repair-and-transcribe", dependencies=[Depends(verify_api_key)])
-async def repair_and_transcribe(file: UploadFile = File(...)):
+@limiter.limit("30/minute")  # IP당 분당 30회 제한 (같은 와이파이 사용자 고려)
+async def repair_and_transcribe(request: Request, file: UploadFile = File(...)):
     """
     손상된 오디오 파일을 복원하고 STT를 수행하는 엔드포인트
 
