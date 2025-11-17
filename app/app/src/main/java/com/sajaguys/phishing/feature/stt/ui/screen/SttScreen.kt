@@ -120,7 +120,7 @@ private fun SttScreenContent(
             text = """
                 Whisper Small 모델(ggml-small-q5_1) 사용
                 
-                • normalized2.wav 파일로 테스트
+                • normalized.wav 파일로 테스트
                 • 실기기: 약 30초-1분 소요
                 • 에뮬레이터: 1-5분 소요
                 • 메모리 사용량 실시간 모니터링

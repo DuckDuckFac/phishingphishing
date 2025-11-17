@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 
 /**
@@ -24,6 +25,12 @@ object AppPermissionChecker {
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
+    
+    /**
+     * 오버레이 권한 체크
+     */
+    fun hasOverlayPermission(context: Context): Boolean =
+        Settings.canDrawOverlays(context)
 }
 
 

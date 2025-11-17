@@ -20,6 +20,9 @@
     
     <!-- Phone state permissions -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    
+    <!-- Overlay permissions -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:name=".PhishingApplication"
@@ -95,6 +98,11 @@
         <!-- 통화 모니터링 서비스: 실시간 STT + 피싱 감지 -->
         <service
             android:name=".feature.call.CallMonitoringService"
+            android:exported="false" />
+        
+        <!-- 오버레이 서비스: 통화 중 화면 위 오버레이 표시 -->
+        <service
+            android:name=".platform.overlay.OverlayService"
             android:exported="false" />
         
         <!-- 워치로부터 심박 데이터 수신 서비스 -->
