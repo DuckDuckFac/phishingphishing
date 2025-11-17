@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.sajaguys.phishing.platform.call.CallMonitor
 import com.sajaguys.phishing.platform.permission.AppPermissionChecker
 
 /**
@@ -36,7 +37,13 @@ fun PermissionRequester(content: @Composable () -> Unit) {
 
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
-        onResult = { /* no-op; NotificationsInitializer가 권한 반영 상태에서 동작 */ }
+        onResult = { permissionsResult ->
+            // 권한이 부여된 후 CallMonitor 시작
+            if (permissionsResult[Manifest.permission.READ_PHONE_STATE] == true) {
+                CallMonitor.start(context)
+                android.util.Log.d("PermissionRequester", "READ_PHONE_STATE granted, CallMonitor started")
+            }
+        }
     )
 
     val overlayLauncher = rememberLauncherForActivityResult(
@@ -47,7 +54,12 @@ fun PermissionRequester(content: @Composable () -> Unit) {
     LaunchedEffect(Unit) {
         val hasPhone = AppPermissionChecker.hasReadPhoneState(context)
         val hasNotif = AppPermissionChecker.hasPostNotifications(context)
-        if (!requested && (!hasPhone || !hasNotif)) {
+        
+        // 권한이 이미 있으면 CallMonitor 시작
+        if (hasPhone) {
+            CallMonitor.start(context)
+            android.util.Log.d("PermissionRequester", "READ_PHONE_STATE already granted, CallMonitor started")
+        } else if (!requested) {
             requested = true
             launcher.launch(permissions)
         }
