@@ -1,7 +1,10 @@
 package com.sajaguys.phishing.app.permission
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -22,6 +25,7 @@ fun PermissionRequester(content: @Composable () -> Unit) {
     val context = LocalContext.current
 
     var requested by remember { mutableStateOf(false) }
+    var overlayRequested by remember { mutableStateOf(false) }
 
     val permissions = buildList {
         add(Manifest.permission.READ_PHONE_STATE)
@@ -35,12 +39,27 @@ fun PermissionRequester(content: @Composable () -> Unit) {
         onResult = { /* no-op; NotificationsInitializer가 권한 반영 상태에서 동작 */ }
     )
 
+    val overlayLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+        onResult = { /* 오버레이 권한 설정 화면에서 돌아옴 */ }
+    )
+
     LaunchedEffect(Unit) {
         val hasPhone = AppPermissionChecker.hasReadPhoneState(context)
         val hasNotif = AppPermissionChecker.hasPostNotifications(context)
         if (!requested && (!hasPhone || !hasNotif)) {
             requested = true
             launcher.launch(permissions)
+        }
+        
+        // 오버레이 권한 체크 및 요청
+        if (!overlayRequested && !AppPermissionChecker.hasOverlayPermission(context)) {
+            overlayRequested = true
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            )
+            overlayLauncher.launch(intent)
         }
     }
 

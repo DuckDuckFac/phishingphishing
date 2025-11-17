@@ -118,13 +118,13 @@ class SttViewModel @Inject constructor(
     private fun copyTestVoiceFromAssets(): File {
         val outputFile = File(context.cacheDir, "test-audio.wav")
         
-        // normalized2.wav 파일 사용
-        context.assets.open("stt/normalized2.wav").use { input ->
+        // normalized.wav 파일 사용
+        context.assets.open("stt/normalized.wav").use { input ->
             outputFile.outputStream().use { output ->
                 input.copyTo(output)
             }
         }
-        Log.d("SttViewModel", "Using test file: normalized2.wav")
+        Log.d("SttViewModel", "Using test file: normalized.wav")
         
         return outputFile
     }
