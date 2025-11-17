@@ -13,8 +13,6 @@ services:
     volumes:
       # 참조 파일 마운트 (필수)
       - ./reference.m4a:/app/reference.m4a:ro
-      # 임시 파일 디렉토리 (선택사항 - 디버깅용)
-      # - ./temp:/app/temp
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
