@@ -1,5 +1,5 @@
-from fastapi import FastAPI, File, UploadFile, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks
+from fastapi.responses import JSONResponse, FileResponse
 import os
 import tempfile
 import subprocess
@@ -151,32 +151,47 @@ async def health_check():
     }
 
 
-@app.post("/stt/repair-and-transcribe")
-async def repair_and_transcribe(file: UploadFile = File(...)):
+def cleanup_file(file_path: str):
+    """백그라운드에서 파일을 정리하는 함수"""
+    try:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+            logger.info(f"Background cleanup: {file_path}")
+    except Exception as e:
+        logger.warning(f"Failed to cleanup {file_path}: {str(e)}")
+
+
+@app.post("/stt/repair")
+async def repair_only(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     """
-    손상된 .m4a 파일을 복원하고 STT를 수행하는 엔드포인트
+    손상된 .m4a 파일을 untrunc로 복원만 수행하는 엔드포인트
 
     Args:
+        background_tasks: FastAPI 백그라운드 작업
         file: 손상된 .m4a 파일
 
     Returns:
-        JSONResponse: STT 결과
+        FileResponse: 복원된 .m4a 파일
     """
     # 파일 확장자 확인
-    if not file.filename.endswith('.m4a'):
-        raise HTTPException(status_code=400, detail="Only .m4a files are supported")
+    file_ext = Path(file.filename).suffix.lower()
+    if file_ext != '.m4a':
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file format: {file_ext}. Only .m4a files are supported for repair"
+        )
 
-    corrupted_file_path = None
+    uploaded_file_path = None
     repaired_file_path = None
 
     try:
         # 1. 업로드된 파일 저장
-        corrupted_file_path = TEMP_DIR / f"corrupted_{file.filename}"
-        with open(corrupted_file_path, "wb") as f:
+        uploaded_file_path = TEMP_DIR / f"uploaded_{file.filename}"
+        with open(uploaded_file_path, "wb") as f:
             content = await file.read()
             f.write(content)
 
-        logger.info(f"Saved corrupted file: {corrupted_file_path}")
+        logger.info(f"Saved uploaded file for repair: {uploaded_file_path}")
 
         # 2. 참조 파일 확인
         if not os.path.exists(REFERENCE_M4A_PATH):
@@ -187,26 +202,145 @@ async def repair_and_transcribe(file: UploadFile = File(...)):
 
         # 3. untrunc로 파일 복원
         repaired_file_path = TEMP_DIR / f"repaired_{file.filename}"
+        logger.info(f"Attempting to repair m4a file with untrunc")
+
         repair_success = await repair_m4a_with_untrunc(
-            str(corrupted_file_path),
+            str(uploaded_file_path),
             REFERENCE_M4A_PATH,
             str(repaired_file_path)
         )
 
         if not repair_success:
-            raise HTTPException(status_code=500, detail="Failed to repair m4a file")
+            raise HTTPException(status_code=500, detail="Failed to repair m4a file with untrunc")
 
-        # 4. GMS API를 통한 Whisper STT 수행
-        transcription_result = await transcribe_with_gms_whisper(str(repaired_file_path))
+        logger.info(f"File repair successful: {repaired_file_path}")
+
+        # 4. 업로드된 파일 즉시 정리
+        if uploaded_file_path and os.path.exists(uploaded_file_path):
+            os.remove(uploaded_file_path)
+            logger.info(f"Cleaned up uploaded file: {uploaded_file_path}")
+
+        # 5. 복원된 파일 반환 (백그라운드에서 정리)
+        background_tasks.add_task(cleanup_file, str(repaired_file_path))
+
+        return FileResponse(
+            path=str(repaired_file_path),
+            media_type="audio/m4a",
+            filename=f"repaired_{file.filename}"
+        )
+
+    except HTTPException:
+        # HTTPException 발생 시 임시 파일 정리
+        if uploaded_file_path and os.path.exists(uploaded_file_path):
+            try:
+                os.remove(uploaded_file_path)
+                logger.info(f"Cleaned up: {uploaded_file_path}")
+            except Exception as e:
+                logger.warning(f"Failed to clean up {uploaded_file_path}: {str(e)}")
+        if repaired_file_path and os.path.exists(repaired_file_path):
+            try:
+                os.remove(repaired_file_path)
+                logger.info(f"Cleaned up: {repaired_file_path}")
+            except Exception as e:
+                logger.warning(f"Failed to clean up {repaired_file_path}: {str(e)}")
+        raise
+
+    except Exception as e:
+        logger.error(f"Unexpected error: {str(e)}", exc_info=True)
+
+        # 에러 발생 시 임시 파일 정리
+        if uploaded_file_path and os.path.exists(uploaded_file_path):
+            try:
+                os.remove(uploaded_file_path)
+            except Exception:
+                pass
+        if repaired_file_path and os.path.exists(repaired_file_path):
+            try:
+                os.remove(repaired_file_path)
+            except Exception:
+                pass
+
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+
+
+@app.post("/stt/repair-and-transcribe")
+async def repair_and_transcribe(file: UploadFile = File(...)):
+    """
+    손상된 오디오 파일을 복원하고 STT를 수행하는 엔드포인트
+
+    Args:
+        file: 오디오 파일 (.m4a 또는 .wav)
+              - .wav: 바로 STT 수행
+              - .m4a: untrunc로 복원 시도 후 STT 수행 (실패 시 원본으로 STT)
+
+    Returns:
+        JSONResponse: STT 결과
+    """
+    # 파일 확장자 확인
+    file_ext = Path(file.filename).suffix.lower()
+    if file_ext not in ['.m4a', '.wav']:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file format: {file_ext}. Only .m4a and .wav files are supported"
+        )
+
+    uploaded_file_path = None
+    repaired_file_path = None
+
+    try:
+        # 1. 업로드된 파일 저장
+        uploaded_file_path = TEMP_DIR / f"uploaded_{file.filename}"
+        with open(uploaded_file_path, "wb") as f:
+            content = await file.read()
+            f.write(content)
+
+        logger.info(f"Saved uploaded file: {uploaded_file_path}")
+
+        # 2. STT를 수행할 파일 결정
+        file_to_transcribe = uploaded_file_path
+        needs_repair = False
+
+        # .m4a 파일인 경우 untrunc 시도
+        if file_ext == '.m4a':
+            # 참조 파일 확인
+            if not os.path.exists(REFERENCE_M4A_PATH):
+                logger.warning(f"Reference m4a file not found at {REFERENCE_M4A_PATH}, skipping repair")
+            else:
+                # untrunc로 파일 복원 시도
+                repaired_file_path = TEMP_DIR / f"repaired_{file.filename}"
+                logger.info(f"Attempting to repair m4a file with untrunc")
+
+                repair_success = await repair_m4a_with_untrunc(
+                    str(uploaded_file_path),
+                    REFERENCE_M4A_PATH,
+                    str(repaired_file_path)
+                )
+
+                if repair_success:
+                    logger.info("File repair successful, using repaired file for STT")
+                    file_to_transcribe = repaired_file_path
+                    needs_repair = True
+                else:
+                    logger.warning("File repair failed, using original file for STT (may already be complete)")
+                    file_to_transcribe = uploaded_file_path
+
+        # .wav 파일인 경우 바로 STT
+        else:
+            logger.info("WAV file detected, skipping repair and proceeding to STT")
+
+        # 3. GMS API를 통한 Whisper STT 수행
+        transcription_result = await transcribe_with_gms_whisper(str(file_to_transcribe))
 
         if transcription_result is None:
             raise HTTPException(status_code=500, detail="Failed to transcribe audio")
 
-        # 5. 결과 반환
+        # 4. 결과 반환
         return JSONResponse(
             content={
                 "success": True,
                 "filename": file.filename,
+                "file_type": file_ext,
+                "repaired": needs_repair,
                 "transcription": transcription_result
             }
         )
@@ -218,13 +352,13 @@ async def repair_and_transcribe(file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
     finally:
-        # 6. 임시 파일 정리
-        if corrupted_file_path and os.path.exists(corrupted_file_path):
+        # 5. 임시 파일 정리
+        if uploaded_file_path and os.path.exists(uploaded_file_path):
             try:
-                os.remove(corrupted_file_path)
-                logger.info(f"Cleaned up: {corrupted_file_path}")
+                os.remove(uploaded_file_path)
+                logger.info(f"Cleaned up: {uploaded_file_path}")
             except Exception as e:
-                logger.warning(f"Failed to clean up {corrupted_file_path}: {str(e)}")
+                logger.warning(f"Failed to clean up {uploaded_file_path}: {str(e)}")
 
         if repaired_file_path and os.path.exists(repaired_file_path):
             try:
