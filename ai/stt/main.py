@@ -51,36 +51,36 @@ async def repair_m4a_with_untrunc(corrupted_file_path: str, reference_file_path:
     try:
         logger.info(f"Repairing {corrupted_file_path} with reference {reference_file_path}")
 
-        # untrunc 실행: untrunc [options] <reference_file> <corrupted_file>
-        # -dst: 출력 파일 위치 지정
+        # ponchio/untrunc 실행: untrunc <reference_file> <corrupted_file>
+        # 출력 파일은 자동으로 <corrupted_file>_fixed.mp4 형태로 생성됨
         result = subprocess.run(
-            ["untrunc", "-dst", output_file_path, reference_file_path, corrupted_file_path],
+            ["untrunc", reference_file_path, corrupted_file_path],
             capture_output=True,
             text=True,
             timeout=300  # 5분 타임아웃
         )
 
-        # untrunc 출력 로깅 (디버깅용)
-        if result.stdout:
-            logger.info(f"Untrunc stdout: {result.stdout}")
-        if result.stderr:
-            logger.warning(f"Untrunc stderr: {result.stderr}")
-
         if result.returncode != 0:
             logger.error(f"Untrunc failed with return code {result.returncode}")
             return False
 
-        # 복원된 파일이 생성되었는지 확인
-        if not os.path.exists(output_file_path):
-            logger.error(f"Repaired file not found at {output_file_path}")
+        # ponchio/untrunc는 확장자를 제거하고 _fixed.mp4를 붙임
+        # 예: /path/file.m4a -> /path/file_fixed.mp4
+        base_path = os.path.splitext(corrupted_file_path)[0]
+        auto_generated_file = f"{base_path}_fixed.mp4"
+        if not os.path.exists(auto_generated_file):
+            logger.error(f"Repaired file not found at {auto_generated_file}")
             return False
 
+        # 자동 생성된 파일을 원하는 이름으로 이동
+        if auto_generated_file != output_file_path:
+            os.rename(auto_generated_file, output_file_path)
+
         # stdout에서 실제 복원 성공 여부 확인
-        # "Found 0 packets" 또는 "Duration of mp4a:  (0 ms)" 패턴 확인
-        if result.stdout:
-            if "Found 0 packets" in result.stdout or "(0 ms)" in result.stdout:
-                logger.warning("Untrunc created file but found 0 packets - repair failed")
-                return False
+        # "Could not open file" 또는 에러 메시지 확인
+        if result.stdout and ("Could not open file" in result.stdout or "Error" in result.stdout):
+            logger.warning("Untrunc failed to repair file")
+            return False
 
         logger.info(f"Successfully repaired file: {output_file_path}")
         return True
@@ -111,8 +111,17 @@ async def transcribe_with_gms_whisper(audio_file_path: str) -> Optional[dict]:
 
         async with httpx.AsyncClient(timeout=300.0) as client:
             with open(audio_file_path, "rb") as audio_file:
+                # 파일 확장자에 따라 mime type 결정
+                file_ext = Path(audio_file_path).suffix.lower()
+                mime_type = {
+                    '.m4a': 'audio/m4a',
+                    '.mp4': 'video/mp4',
+                    '.wav': 'audio/wav',
+                    '.mp3': 'audio/mpeg'
+                }.get(file_ext, 'application/octet-stream')
+
                 files = {
-                    "file": (os.path.basename(audio_file_path), audio_file, "audio/m4a"),
+                    "file": (os.path.basename(audio_file_path), audio_file, mime_type),
                 }
                 data = {
                     "model": "whisper-1"
@@ -197,8 +206,8 @@ async def repair_only(background_tasks: BackgroundTasks, file: UploadFile = File
     try:
         # 1. 업로드된 파일 저장
         uploaded_file_path = TEMP_DIR / f"uploaded_{file.filename}"
+        content = await file.read()
         with open(uploaded_file_path, "wb") as f:
-            content = await file.read()
             f.write(content)
 
         logger.info(f"Saved uploaded file for repair: {uploaded_file_path}")
@@ -211,7 +220,9 @@ async def repair_only(background_tasks: BackgroundTasks, file: UploadFile = File
             )
 
         # 3. untrunc로 파일 복원
-        repaired_file_path = TEMP_DIR / f"repaired_{file.filename}"
+        # ponchio/untrunc는 MP4 컨테이너로 저장하므로 .mp4 확장자 사용
+        base_filename = Path(file.filename).stem
+        repaired_file_path = TEMP_DIR / f"repaired_{base_filename}.mp4"
         logger.info(f"Attempting to repair m4a file with untrunc")
 
         repair_success = await repair_m4a_with_untrunc(
@@ -235,8 +246,8 @@ async def repair_only(background_tasks: BackgroundTasks, file: UploadFile = File
 
         return FileResponse(
             path=str(repaired_file_path),
-            media_type="audio/m4a",
-            filename=f"repaired_{file.filename}"
+            media_type="video/mp4",
+            filename=f"repaired_{base_filename}.mp4"
         )
 
     except HTTPException:
@@ -300,8 +311,8 @@ async def repair_and_transcribe(file: UploadFile = File(...)):
     try:
         # 1. 업로드된 파일 저장
         uploaded_file_path = TEMP_DIR / f"uploaded_{file.filename}"
+        content = await file.read()
         with open(uploaded_file_path, "wb") as f:
-            content = await file.read()
             f.write(content)
 
         logger.info(f"Saved uploaded file: {uploaded_file_path}")
@@ -317,7 +328,9 @@ async def repair_and_transcribe(file: UploadFile = File(...)):
                 logger.warning(f"Reference m4a file not found at {REFERENCE_M4A_PATH}, skipping repair")
             else:
                 # untrunc로 파일 복원 시도
-                repaired_file_path = TEMP_DIR / f"repaired_{file.filename}"
+                # ponchio/untrunc는 MP4 컨테이너로 저장하므로 .mp4 확장자 사용
+                base_filename = Path(file.filename).stem
+                repaired_file_path = TEMP_DIR / f"repaired_{base_filename}.mp4"
                 logger.info(f"Attempting to repair m4a file with untrunc")
 
                 repair_success = await repair_m4a_with_untrunc(
