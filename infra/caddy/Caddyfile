@@ -16,6 +16,11 @@ k13b104.p.ssafy.io {
 		reverse_proxy phishing-backend-blue:8080
 	}
 
+	# STT 서비스 (m4a 복원 및 음성 인식)
+	handle /ai/* {
+		reverse_proxy m4a-stt-service:8000
+	}
+
 	handle /dozzle* {
 		reverse_proxy dozzle:8080
 	}

@@ -1,195 +1,331 @@
-# 🎙️ Whisper.cpp STT 실행 가이드 (Windows)
+# 🎙️ M4A STT Service (FastAPI)
 
 ## 📌 개요
-이 문서는 **S13P31B104/ai/stt** 폴더 환경에서  
-`whisper.cpp`를 활용해 **음성(STT: Speech-to-Text)** 변환을 실행하는 방법을 단계별로 안내합니다.  
-모델은 `ggml-small` 기준이며, 다른 모델(`tiny`, `base`, `medium` 등)도 동일한 방식으로 사용할 수 있습니다.
+안드로이드 모바일에서 전송된 **손상된 .m4a 파일**을 복원하고, **GMS API를 통한 OpenAI Whisper STT**를 수행하는 FastAPI 백엔드 서버입니다.
+
+### 주요 기능
+1. 손상된 .m4a 파일 업로드
+2. `untrunc`를 사용한 파일 복원
+3. GMS API를 통한 OpenAI Whisper STT 처리
+4. 변환된 텍스트 반환
 
 ---
 
-## ✅ 1. whisper.cpp 클론
+## 🚀 빠른 시작
 
-```powershell
-cd S13P31B104/ai/stt
-git clone https://github.com/ggerganov/whisper.cpp.git
-````
+### 1. 필수 요구사항
 
----
+#### Python 환경
+- Python 3.8 이상
 
-## ✅ 2. whisper.cpp 빌드 (Release 모드)
+#### untrunc 설치 (손상된 파일 복원용)
 
-```powershell
-cd whisper.cpp
-cmake -S . -B build -DWHISPER_NO_FEATURES=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
+**Ubuntu/Debian:**
+```bash
+# 의존성 설치
+sudo apt-get update
+sudo apt-get install -y git build-essential libavformat-dev libavcodec-dev libavutil-dev
+
+# untrunc 클론 및 빌드
+cd ~
+git clone https://github.com/anthwlock/untrunc.git
+cd untrunc
+make
+
+# 시스템 경로에 추가
+sudo cp untrunc /usr/local/bin/
 ```
 
-빌드 완료 후 아래 파일들이 생성됩니다:
-
-* `build/bin/Release/whisper-cli.exe`
-* `build/bin/Release/quantize.exe`
-* 기타 예제 실행 파일들
-
----
-
-## ✅ 3. 빌드 테스트
-
-```powershell
-.\build\bin\Release\whisper-cli.exe -h
+**macOS:**
+```bash
+# Homebrew로 설치
+brew install ffmpeg
+git clone https://github.com/anthwlock/untrunc.git
+cd untrunc
+make
+sudo cp untrunc /usr/local/bin/
 ```
 
-도움말이 출력되면 빌드 성공입니다.
-
----
-
-## ✅ 4. STT용 폴더 구성
-
-`ai/stt` 루트 경로로 돌아와 다음 폴더를 생성합니다.
-
-```powershell
-cd ..
-mkdir .\input, .\work, .\output, .\models, .\scripts
-```
-
-폴더 구조 예시:
-
-```
-ai/stt
- ┣ whisper.cpp/
- ┣ input/      ← 원본 오디오(mp3/m4a/wav)
- ┣ work/       ← 정규화된 오디오(WAV 16kHz)
- ┣ output/     ← STT 결과(txt/json)
- ┣ models/     ← 모델 파일(.bin)
- ┗ scripts/
+**설치 확인:**
+```bash
+untrunc --help
 ```
 
 ---
 
-## ✅ 5. 테스트 오디오 준비 및 정규화
+### 2. 프로젝트 설정
 
-`input` 폴더에 테스트 오디오(`test.mp3` 등)를 넣고
-다음 명령어로 16kHz, mono, PCM 포맷으로 변환합니다.
-
-```powershell
-ffmpeg -y -i ".\input\test.mp3" -ac 1 -ar 16000 -c:a pcm_s16le ".\work\normalized.wav"
+#### 저장소 클론 및 디렉토리 이동
+```bash
+cd /home/devops/projects/PhishingPhishing/ai/stt
 ```
 
-> 🎧 *모든 오디오는 16kHz 모노 WAV로 맞춰야 인식률이 높습니다.*
-
----
-
-## ✅ 6. 모델 다운로드 (예: small)
-
-```powershell
-cd whisper.cpp
-.\models\download-ggml-model.cmd small
+#### Python 가상환경 생성 (권장)
+```bash
+python3 -m venv venv
+source venv/bin/activate  # Windows: venv\Scripts\activate
 ```
 
-다운로드가 완료되면 `ggml-small.bin` 파일이 생성됩니다.
-
----
-
-## ✅ 7. 모델 이동
-
-다운로드한 모델을 `ai/stt/models` 폴더로 복사합니다.
-(경로는 본인 환경에 맞게 수정)
-
-```powershell
-Copy-Item "C:\Users\SSAFY\Documents\GitLab\S13P31B104\ai\stt\whisper.cpp\models\ggml-small.bin" "C:\Users\SSAFY\Documents\GitLab\S13P31B104\ai\stt\models\"
+#### 패키지 설치
+```bash
+pip install -r requirements.txt
 ```
 
 ---
 
-## ✅ 8. STT 실행
+### 3. 환경 변수 설정
 
-```powershell
-$cli = "C:\Users\SSAFY\Documents\GitLab\S13P31B104\ai\stt\whisper.cpp\build\bin\Release\whisper-cli.exe"
-
-& $cli `
-  -m "C:\Users\SSAFY\Documents\GitLab\S13P31B104\ai\stt\models\ggml-small.bin" `
-  -f "C:\Users\SSAFY\Documents\GitLab\S13P31B104\ai\stt\work\normalized.wav" `
-  -l ko -t 4 -otxt -oj `
-  -of "C:\Users\SSAFY\Documents\GitLab\S13P31B104\ai\stt\output\call_1234"
+#### .env 파일 생성
+```bash
+cp .env.example .env
 ```
 
-### 🔍 옵션 설명
+#### .env 파일 수정
+```bash
+# GMS API 설정
+GMS_API_KEY=your_actual_gms_api_key
+GMS_API_URL=https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions
 
-| 옵션      | 의미                                   |
-| ------- | ------------------------------------ |
-| `-m`    | 사용할 모델 파일 경로 (`.bin`)                |
-| `-f`    | 입력 오디오 파일 경로 (`.wav`)                |
-| `-l`    | 언어 설정 (예: `ko` = 한국어, `en` = 영어)     |
-| `-t`    | 스레드 수 (CPU 코어 수에 맞게 조정, Flip3 권장: 4) |
-| `-otxt` | 텍스트 파일(`.txt`)로 출력                   |
-| `-oj`   | JSON 파일(`.json`)로 출력                 |
-| `-of`   | 출력 파일 이름 접두어                         |
-
----
-
-## ✅ 9. 결과 확인
-
-STT 결과는 `output` 폴더 내에 생성됩니다.
-
-예시:
-
+# 참조용 정상 M4A 파일 경로
+REFERENCE_M4A_PATH=./reference.m4a
 ```
-output/
- ┣ call_1234.txt   ← 변환된 텍스트
- ┗ call_1234.json  ← 세그먼트별 타임스탬프 포함
+
+#### 참조 파일 준비
+손상되지 않은 정상적인 .m4a 파일을 `reference.m4a`로 저장합니다. 이 파일은 untrunc가 손상된 파일을 복원할 때 참조합니다.
+
+```bash
+# 예시: 정상 파일을 reference.m4a로 복사
+cp /path/to/your/normal/file.m4a ./reference.m4a
 ```
 
 ---
 
-## ✅ 10. 실행 예시 코드 (요약)
+### 4. 서버 실행
 
-```powershell
-$cli = ".\whisper.cpp\build\bin\Release\whisper-cli.exe"
-
-& $cli `
-  -m ".\models\ggml-small.bin" `       # 모델 파일 경로
-  -f ".\work\normalized.wav" `         # 정규화된 오디오
-  -l ko `                              # 한국어 고정 (auto 가능)
-  -t 4 `                               # CPU 스레드 개수
-  -otxt -oj `                          # txt / json 결과 모두 출력
-  -of ".\output\call_1234"             # 출력 파일 접두어
+#### 개발 모드
+```bash
+python main.py
 ```
+
+또는
+
+```bash
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+#### 프로덕션 모드
+```bash
+uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4
+```
+
+서버가 `http://localhost:8000`에서 실행됩니다.
 
 ---
 
-## ⚡ 참고 팁
+## 📡 API 엔드포인트
 
-* **모델 종류**
-
-  * `tiny` (가장 빠름, 정확도 낮음)
-  * `base` (균형형)
-  * `small` (정확도↑, 속도↓)
-* **한국어 인식률 향상 팁**
-
-  * `-l ko` 명시
-  * `16kHz mono PCM` 입력
-* **CPU 스레드 조절**
-
-  * Flip3 기준 `-t 4` 권장
-  * 발열/과부하 시 3~4로 유지
-
----
-
-## 📁 결과 예시
-
+### 1. 서버 상태 확인
+```bash
+GET /
 ```
-call_1234.txt
-> 네 고객님, 잠시만 기다려주세요. OTP 인증번호는 482937입니다.
 
-call_1234.json
+**응답:**
+```json
 {
-  "segments": [
-    {"start": 0.00, "end": 4.50, "text": "네 고객님, 잠시만 기다려주세요."},
-    {"start": 4.50, "end": 8.20, "text": "OTP 인증번호는 482937입니다."}
-  ]
+  "service": "M4A STT Service",
+  "status": "running",
+  "version": "1.0.0"
 }
 ```
 
 ---
 
-> ✨ **정상적으로 결과가 생성되면 STT 파이프라인 준비 완료입니다.**
-> 다음 단계에서는 Whisper.cpp를 JNI로 연결하거나, 앱 내부에서 온디바이스 음성 인식으로 통합할 수 있습니다.
+### 2. 헬스 체크
+```bash
+GET /health
+```
+
+**응답:**
+```json
+{
+  "status": "healthy",
+  "gms_api_configured": true,
+  "reference_file_exists": true
+}
+```
+
+---
+
+### 3. 손상된 M4A 파일 복원 및 STT
+```bash
+POST /stt/repair-and-transcribe
+Content-Type: multipart/form-data
+```
+
+**요청:**
+```bash
+curl -X POST "http://localhost:8000/stt/repair-and-transcribe" \
+  -H "Content-Type: multipart/form-data" \
+  -F "file=@corrupted_audio.m4a"
+```
+
+**Python 예시:**
+```python
+import requests
+
+url = "http://localhost:8000/stt/repair-and-transcribe"
+files = {"file": open("corrupted_audio.m4a", "rb")}
+response = requests.post(url, files=files)
+
+print(response.json())
+```
+
+**성공 응답:**
+```json
+{
+  "success": true,
+  "filename": "corrupted_audio.m4a",
+  "transcription": {
+    "text": "네 고객님, 잠시만 기다려주세요. OTP 인증번호는 482937입니다."
+  }
+}
+```
+
+**에러 응답:**
+```json
+{
+  "detail": "Failed to repair m4a file"
+}
+```
+
+---
+
+## 🔧 프로젝트 구조
+
+```
+ai/stt/
+├── main.py              # FastAPI 메인 애플리케이션
+├── requirements.txt     # Python 패키지 의존성
+├── .env.example         # 환경 변수 예시 파일
+├── .env                 # 환경 변수 파일 (git에서 제외)
+├── reference.m4a        # untrunc 참조용 정상 파일
+├── temp/                # 임시 파일 저장 디렉토리 (자동 생성)
+└── README.md            # 이 파일
+```
+
+---
+
+## ⚙️ 작동 원리
+
+1. **파일 업로드**: 안드로이드 클라이언트에서 손상된 .m4a 파일을 전송
+2. **파일 저장**: 서버의 임시 디렉토리에 저장
+3. **파일 복원**: `untrunc`를 사용하여 참조 파일 기반으로 손상된 파일 복원
+4. **STT 처리**: 복원된 파일을 GMS API를 통해 OpenAI Whisper로 전송
+5. **결과 반환**: 변환된 텍스트를 JSON 형식으로 클라이언트에 반환
+6. **정리**: 임시 파일 자동 삭제
+
+---
+
+## 🛡️ 보안 고려사항
+
+- **API 키 관리**: `.env` 파일을 `.gitignore`에 추가하여 API 키 노출 방지
+- **파일 검증**: .m4a 파일만 허용
+- **임시 파일 정리**: 요청 완료 후 자동으로 임시 파일 삭제
+- **타임아웃 설정**: untrunc 및 API 호출에 타임아웃 설정 (5분)
+
+---
+
+## 📝 문제 해결
+
+### untrunc가 설치되지 않음
+```bash
+# 설치 확인
+which untrunc
+
+# 없으면 위의 설치 가이드 참조
+```
+
+### GMS API 인증 오류
+- `.env` 파일의 `GMS_API_KEY`가 올바른지 확인
+- API 키에 공백이나 따옴표가 없는지 확인
+
+### 참조 파일 오류
+```bash
+# reference.m4a 파일이 존재하는지 확인
+ls -la reference.m4a
+
+# 정상적인 m4a 파일로 교체
+```
+
+### untrunc 복원 실패
+- 참조 파일이 손상된 파일과 동일한 형식/코덱인지 확인
+- 참조 파일이 정상적으로 재생되는지 확인
+
+---
+
+## 🔍 로그 확인
+
+서버 실행 시 콘솔에 로그가 출력됩니다:
+```
+INFO:     Started server process
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000
+```
+
+요청 처리 로그:
+```
+INFO:__main__:Saved corrupted file: temp/corrupted_audio.m4a
+INFO:__main__:Repairing temp/corrupted_audio.m4a with reference ./reference.m4a
+INFO:__main__:Successfully repaired file: temp/repaired_audio.m4a
+INFO:__main__:Transcribing temp/repaired_audio.m4a with GMS Whisper API
+INFO:__main__:Transcription successful
+```
+
+---
+
+## 📦 배포
+
+### Docker를 사용한 배포 (선택사항)
+
+**Dockerfile 예시:**
+```dockerfile
+FROM python:3.9-slim
+
+# untrunc 설치
+RUN apt-get update && apt-get install -y \
+    git build-essential libavformat-dev libavcodec-dev libavutil-dev \
+    && git clone https://github.com/anthwlock/untrunc.git \
+    && cd untrunc && make && cp untrunc /usr/local/bin/ \
+    && cd .. && rm -rf untrunc \
+    && apt-get clean
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+---
+
+## 📄 라이선스
+
+이 프로젝트는 S13P31B104 팀의 일부입니다.
+
+---
+
+## 🤝 기여
+
+문제가 발생하거나 개선 사항이 있으면 이슈를 등록해주세요.
+
+---
+
+## 📚 참고 자료
+
+- [FastAPI 공식 문서](https://fastapi.tiangolo.com/)
+- [OpenAI Whisper API](https://platform.openai.com/docs/guides/speech-to-text)
+- [untrunc GitHub](https://github.com/anthwlock/untrunc)
