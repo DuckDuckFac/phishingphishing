@@ -139,6 +139,9 @@ fun AppNavHost() {
                 onNavigateToLogin = {
                     navController.navigate("login")
                 },
+                onNavigateToWelcome = {
+                    navController.navigate("welcome")
+                },
                 onLoginSuccess = {
                     // 로그인 성공 시 home 화면에 그대로 유지 (이미 home에 있으므로)
                     // 세션 상태가 변경되면 자동으로 UI가 업데이트됨

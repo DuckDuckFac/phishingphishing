@@ -18,6 +18,7 @@ fun HomeHeader(
     onSettingsClick: () -> Unit,
     onLoginClick: () -> Unit,
     onLogoutClick: () -> Unit,
+    onWelcomeClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -36,6 +37,14 @@ fun HomeHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // 웰컴 스크린으로 가는 버튼 (임시)
+            IconButton(onClick = onWelcomeClick) {
+                Text(
+                    text = "🏠",
+                    fontSize = 20.sp
+                )
+            }
+            
             // 로그인/로그아웃 버튼
             IconButton(
                 onClick = if (isLoggedIn) onLogoutClick else onLoginClick

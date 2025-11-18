@@ -44,6 +44,7 @@ fun HomeScreen(
     onNavigateToCountermeasure: () -> Unit = {},
     onNavigateToPhishingTypes: () -> Unit = {},
     onNavigateToLogin: () -> Unit = {},
+    onNavigateToWelcome: () -> Unit = {},
     onLoginSuccess: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
     loginViewModel: LoginViewModel = hiltViewModel()
@@ -84,6 +85,7 @@ fun HomeScreen(
                 loginViewModel.loginWithKakao(onSuccess = onLoginSuccess)
             },
             onLogoutClick = { viewModel.logout() },
+            onWelcomeClick = onNavigateToWelcome,
             modifier = Modifier.padding(top = 24.dp, bottom = 32.dp) // 상단 패딩 증가: 16 -> 24, 하단 간격 증가: 24 -> 32
         )
         
