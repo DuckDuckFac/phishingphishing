@@ -73,6 +73,62 @@ object RecordingFinalizer {
     fun finalizeToPlayable(sourcePath: String, outDir: File): File =
         finalizeToPlayable(File(sourcePath), outDir)
 
+    /**
+     * 원본 파일 형식과 무관하게 무조건 M4A 형식으로 변환
+     * 스냅샷 파일을 서버에 업로드하기 위해 사용
+     */
+    fun finalizeToM4a(source: File, outDir: File): File {
+        require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
+        if (!outDir.exists()) outDir.mkdirs()
+
+        val out = File(outDir, source.nameWithoutExtension + ".m4a")
+        
+        Log.i("RecordingFinalizer", "M4A 변환 시작: ${source.absolutePath} -> ${out.absolutePath}")
+        
+        // FFmpeg로 m4a로 변환 (원본 형식과 무관하게)
+        val cmd = listOf(
+            "-y",
+            "-i", source.absolutePath,
+            "-c:a", "aac",  // AAC 코덱 사용
+            "-b:a", "128k",  // 비트레이트 설정
+            "-movflags", "+faststart",  // 스트리밍 최적화
+            out.absolutePath
+        )
+
+        // FFmpeg 실행 시도
+        val rc = try {
+            val resultCode = executeFFmpegCommand(cmd)
+            Log.i("RecordingFinalizer", "FFmpeg M4A 변환 반환 코드: $resultCode")
+            
+            // FFmpeg 성공 확인 (0이면 성공)
+            if (resultCode == 0) {
+                // 출력 파일이 생성되었는지 확인
+                if (out.exists() && out.length() > 0) {
+                    resultCode
+                } else {
+                    Log.w("RecordingFinalizer", "FFmpeg는 성공했지만 M4A 파일이 생성되지 않음")
+                    throw IllegalStateException("FFmpeg succeeded but M4A file not created")
+                }
+            } else {
+                // FFmpeg 실패 (음수는 에러 코드)
+                throw IllegalStateException("FFmpeg M4A conversion failed with return code: $resultCode")
+            }
+        } catch (e: Exception) {
+            Log.e("RecordingFinalizer", "FFmpeg M4A 변환 실패", e)
+            throw IllegalStateException("M4A 변환 실패: ${e.message}", e)
+        }
+        
+        if (!out.exists()) {
+            throw IllegalStateException("M4A file was not created. rc=$rc")
+        }
+        
+        Log.i("RecordingFinalizer", "M4A 파일 생성 완료: ${out.absolutePath}, 크기: ${out.length()} bytes")
+        return out
+    }
+
+    fun finalizeToM4a(sourcePath: String, outDir: File): File =
+        finalizeToM4a(File(sourcePath), outDir)
+
     // 메타데이터 주입: title/artist/album/date/comment 등 key=value 형태 지원
     fun injectMetadata(target: File, metadata: Map<String, String>): File {
         require(target.isFile) { "Target is not a file: ${target.absolutePath}" }

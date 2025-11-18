@@ -28,14 +28,26 @@ import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationConsentRoute
 import com.sajaguys.phishing.feature.stt.ui.screen.SttScreen
 import com.sajaguys.phishing.feature.test.TestRealtimeRoute
 import com.sajaguys.phishing.feature.test.WearTestScreen
+import com.sajaguys.phishing.feature.realtime.ui.screen.RealtimeCallAnalysisScreen
 
 /**
  * 앱의 네비게이션을 관리하는 NavHost
+ * @param initialRoute 초기 네비게이션 경로 (Intent에서 전달받은 경우)
  */
 @Composable
-fun AppNavHost() {
+fun AppNavHost(initialRoute: String? = null) {
     val navController = rememberNavController()
     val session = rememberSessionState()
+    
+    // Intent로 전달받은 route가 있으면 해당 화면으로 이동
+    LaunchedEffect(initialRoute) {
+        initialRoute?.let { route ->
+            navController.navigate(route) {
+                // 백스택을 모두 제거하고 해당 화면으로 이동
+                popUpTo(0) { inclusive = true }
+            }
+        }
+    }
     
     NavHost(
         navController = navController,
@@ -113,6 +125,10 @@ fun AppNavHost() {
         
         composable("realtime-test") {
             TestRealtimeRoute()
+        }
+        
+        composable("realtime-call-analysis") {
+            RealtimeCallAnalysisScreen()
         }
         
         composable("wear-test") {

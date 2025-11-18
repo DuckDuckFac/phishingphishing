@@ -1,0 +1,93 @@
+package com.sajaguys.phishing.feature.realtime.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.sajaguys.phishing.core.domain.model.CallAnalysisResult
+import com.sajaguys.phishing.core.domain.repository.CallAnalysisRepository
+import com.sajaguys.phishing.feature.realtime.state.RealtimeCallAnalysisUiState
+import com.sajaguys.phishing.platform.call.CallAnalyzer
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * 실시간 통화 분석 ViewModel
+ * 서버에서 받은 분석 결과를 UI에 표시
+ */
+@HiltViewModel
+class RealtimeCallAnalysisViewModel @Inject constructor(
+    private val callAnalysisRepository: CallAnalysisRepository,
+    private val callAnalyzer: CallAnalyzer
+) : ViewModel() {
+    
+    private val _uiState = MutableStateFlow(RealtimeCallAnalysisUiState.initial())
+    val uiState: StateFlow<RealtimeCallAnalysisUiState> = _uiState.asStateFlow()
+    
+    init {
+        // CallAnalyzer의 결과를 observe하여 UI 상태 업데이트
+        callAnalyzer.analysisResult
+            .onEach { result ->
+                if (result != null) {
+                    updateAnalysisResult(result)
+                }
+            }
+            .launchIn(viewModelScope)
+    }
+    
+    /**
+     * 분석 결과 업데이트
+     * CallAnalyzer에서 호출하여 서버 응답 결과를 UI에 반영
+     */
+    fun updateAnalysisResult(result: Result<CallAnalysisResult>) {
+        viewModelScope.launch {
+            result.onSuccess { analysisResult ->
+                android.util.Log.i("RealtimeCallAnalysisVM", "✅ UI 업데이트: 피싱=${analysisResult.isPhishing}, 신뢰도=${(analysisResult.confidence * 100).toInt()}%")
+                
+                _uiState.value = _uiState.value.copy(
+                    currentResult = analysisResult,
+                    snapshotCount = analysisResult.snapshotCount,
+                    error = null,
+                    isAnalyzing = false
+                )
+            }.onFailure { error ->
+                android.util.Log.e("RealtimeCallAnalysisVM", "❌ UI 업데이트 실패: ${error.message}")
+                
+                _uiState.value = _uiState.value.copy(
+                    error = error.message ?: "분석 실패",
+                    isAnalyzing = false
+                )
+            }
+        }
+    }
+    
+    /**
+     * 분석 시작
+     */
+    fun startAnalysis(callId: String) {
+        _uiState.value = _uiState.value.copy(
+            callId = callId,
+            isAnalyzing = true,
+            error = null
+        )
+    }
+    
+    /**
+     * 분석 종료
+     */
+    fun stopAnalysis() {
+        _uiState.value = RealtimeCallAnalysisUiState.initial()
+    }
+    
+    /**
+     * 에러 초기화
+     */
+    fun clearError() {
+        _uiState.value = _uiState.value.copy(error = null)
+    }
+}
+

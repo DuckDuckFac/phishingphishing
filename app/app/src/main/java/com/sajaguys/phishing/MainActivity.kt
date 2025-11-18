@@ -16,14 +16,20 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     
+    companion object {
+        const val EXTRA_NAVIGATE_TO = "navigate_to"
+    }
+    
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         
+        val initialRoute = intent.getStringExtra(EXTRA_NAVIGATE_TO)
+        
         setContent {
             PhishingTheme {
                 PermissionRequester {
-                    AppNavHost()
+                    AppNavHost(initialRoute = initialRoute)
                 }
             }
         }

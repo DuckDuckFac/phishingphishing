@@ -59,8 +59,9 @@ object RecordingSnapshotter {
             throw IllegalStateException("스냅샷 파일이 비어있습니다: ${snapshot.absolutePath}")
         }
         
-        Log.i("REC-TEST", "[snapshotAndFinalize] finalizeToPlayable 호출 전")
-        return RecordingFinalizer.finalizeToPlayable(snapshot, outDir)
+        Log.i("REC-TEST", "[snapshotAndFinalize] finalizeToM4a 호출 전")
+        // 무조건 M4A 형식으로 변환
+        return RecordingFinalizer.finalizeToM4a(snapshot, outDir)
     }
 
     /**
