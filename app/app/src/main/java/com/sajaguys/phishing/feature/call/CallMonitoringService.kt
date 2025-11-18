@@ -2,6 +2,7 @@ package com.sajaguys.phishing.feature.call
 
 import android.app.Service
 import android.content.Intent
+import android.os.FileObserver
 import android.os.IBinder
 import android.telephony.TelephonyManager
 import android.util.Log
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
@@ -44,6 +46,9 @@ class CallMonitoringService : Service() {
     
     private var currentCallId: String? = null
     private var isMonitoring = false
+    private var directoryObserver: FileObserver? = null
+    private val observedFiles = mutableSetOf<String>() // 이미 처리한 파일 추적
+    private var fileFound = false // 파일을 찾았는지 여부 (폴링 중단용)
     
     override fun onCreate() {
         super.onCreate()
@@ -117,38 +122,72 @@ class CallMonitoringService : Service() {
                 return
             }
             
-            // 녹음 파일 경로 추정
-            // 실제로는 설정에서 가져오거나 사용자가 지정한 경로 사용
-            Log.i(TAG, "========== 녹음 파일 찾기 시작 ==========")
-            val recordingFile = try {
-                findRecordingFile(phoneNumber)
-            } catch (e: Exception) {
-                Log.e(TAG, "녹음 파일 찾기 실패", e)
-                null
-            }
-            
-            if (recordingFile == null) {
-                Log.w(TAG, "========== 녹음 파일을 찾을 수 없음 - 분석을 시작하지 않음 ==========")
-                // 파일이 없어도 크래시하지 않도록 그냥 리턴
-                return
-            }
-            
-            // 파일 존재 확인
-            if (!recordingFile.exists()) {
-                Log.w(TAG, "========== 녹음 파일이 존재하지 않음: ${recordingFile.absolutePath} ==========")
-                return
-            }
-            
             currentCallId = "call_${System.currentTimeMillis()}"
             
-            Log.i(TAG, "========== 통화 시작 → 분석 시작: ${recordingFile.name} (${recordingFile.length()} bytes) ==========")
+            // 전화 시작 시점의 타임스탬프 저장 (이 이후에 생성된 파일만 찾음)
+            val callStartTime = System.currentTimeMillis()
+            observedFiles.clear() // 새 통화 시작 시 추적 리스트 초기화
+            fileFound = false // 파일 찾기 플래그 초기화
             
             serviceScope.launch {
                 try {
                     isMonitoring = true
-                    Log.i(TAG, "========== CallAnalyzer.startAnalysis 호출 전 ==========")
+                    
+                    // 먼저 기존 파일이 있는지 확인
+                    var recordingFile = findRecordingFile(phoneNumber, callStartTime)
+                    
+                    if (recordingFile == null) {
+                        // 기존 파일이 없으면 FileObserver로 디렉토리 감시 시작
+                        startDirectoryWatcher(callStartTime)
+                        
+                        // 동시에 폴링도 계속 (최대 15초)
+                        val maxWaitTime = 15_000L
+                        val pollInterval = 500L
+                        var elapsed = 0L
+                        
+                        while (elapsed < maxWaitTime && recordingFile == null && !fileFound) {
+                            delay(pollInterval)
+                            elapsed += pollInterval
+                            
+                            // FileObserver가 파일을 찾았으면 폴링 중단
+                            if (fileFound) {
+                                break
+                            }
+                            
+                            recordingFile = findRecordingFile(phoneNumber, callStartTime)
+                            
+                            // 통화가 종료되었으면 중단
+                            if (!isMonitoring || currentCallId == null) {
+                                stopDirectoryWatcher()
+                                return@launch
+                            }
+                        }
+                        
+                        stopDirectoryWatcher()
+                    }
+                    
+                    // FileObserver가 파일을 찾아서 분석을 시작했다면 여기서는 아무것도 하지 않음
+                    if (fileFound) {
+                        return@launch
+                    }
+                    
+                    if (recordingFile == null) {
+                        Log.w(TAG, "========== 녹음 파일을 찾을 수 없음 - 분석을 시작하지 않음 ==========")
+                        isMonitoring = false
+                        return@launch
+                    }
+                    
+                    // 파일 존재 확인
+                    if (!recordingFile.exists()) {
+                        Log.w(TAG, "========== 녹음 파일이 존재하지 않음: ${recordingFile.absolutePath} ==========")
+                        isMonitoring = false
+                        return@launch
+                    }
+                    
+                    Log.i(TAG, "========== 통화 시작 → 분석 시작: ${recordingFile.name} (${recordingFile.length()} bytes) ==========")
                     
                     // CallAnalyzer 시작 (서버에 스냅샷 전송)
+                    // RecordingSnapshotter가 이 파일을 실시간으로 추적하며 복사함
                     callAnalyzer.startAnalysis(
                         sourceFile = recordingFile,
                         callId = currentCallId!!,
@@ -174,13 +213,12 @@ class CallMonitoringService : Service() {
                         
                 } catch (e: Exception) {
                     Log.e(TAG, "통화 분석 시작 실패", e)
-                    Log.e(TAG, "스택 트레이스:", e)
                     isMonitoring = false
+                    stopDirectoryWatcher()
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "onCallStarted 실패", e)
-            Log.e(TAG, "스택 트레이스:", e)
         }
     }
     
@@ -189,6 +227,8 @@ class CallMonitoringService : Service() {
      */
     private fun onCallEnded() {
         try {
+            stopDirectoryWatcher()
+            
             if (!isMonitoring) {
                 return
             }
@@ -204,27 +244,157 @@ class CallMonitoringService : Service() {
                     
                     isMonitoring = false
                     currentCallId = null
+                    observedFiles.clear()
+                    fileFound = false
                 } catch (e: Exception) {
                     Log.e(TAG, "통화 분석 종료 실패", e)
-                    Log.e(TAG, "스택 트레이스:", e)
                     isMonitoring = false
                     currentCallId = null
+                    observedFiles.clear()
+                    fileFound = false
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "onCallEnded 실패", e)
-            Log.e(TAG, "스택 트레이스:", e)
+        }
+    }
+    
+    /**
+     * 디렉토리 감시 시작 (FileObserver 사용)
+     */
+    private fun startDirectoryWatcher(callStartTime: Long) {
+        try {
+            val recordingDir = File("/storage/emulated/0/Recordings/Call")
+            if (!recordingDir.exists() || !recordingDir.isDirectory) {
+                return
+            }
+            
+            stopDirectoryWatcher() // 기존 감시 중단
+            
+            directoryObserver = object : FileObserver(recordingDir, CREATE or MOVED_TO) {
+                override fun onEvent(event: Int, path: String?) {
+                    if (path == null || fileFound) return
+                    
+                    when (event and ALL_EVENTS) {
+                        CREATE, MOVED_TO -> {
+                            val file = File(recordingDir, path)
+                            
+                            // 이미 처리한 파일이면 스킵
+                            if (observedFiles.contains(file.absolutePath)) {
+                                return
+                            }
+                            
+                            // 오디오 파일 확장자 확인
+                            val isAudioFile = path.endsWith(".wav", ignoreCase = true) ||
+                                    path.endsWith(".m4a", ignoreCase = true) ||
+                                    path.endsWith(".mp3", ignoreCase = true) ||
+                                    path.endsWith(".amr", ignoreCase = true) ||
+                                    path.endsWith(".3gp", ignoreCase = true)
+                            
+                            if (isAudioFile && file.exists()) {
+                                // 파일 생성 시간 확인 (전화 시작 이후인지)
+                                val fileTime = file.lastModified()
+                                val timeDiff = System.currentTimeMillis() - fileTime
+                                
+                                if (fileTime >= callStartTime && timeDiff < 15000) {
+                                    Log.i(TAG, "========== 새 녹음 파일 감지: ${file.name} (${file.length()} bytes) ==========")
+                                    
+                                    observedFiles.add(file.absolutePath)
+                                    
+                                    // 파일이 약간 커질 때까지 대기 후 처리
+                                    serviceScope.launch(Dispatchers.IO) {
+                                        delay(1000) // 1초 대기하여 파일이 충분히 생성되도록
+                                        
+                                        if (file.exists() && file.length() > 0 && !fileFound) {
+                                            // 파일을 찾았으므로 분석 시작
+                                            fileFound = true
+                                            startAnalysisWithFile(file)
+                                        } else if (fileFound) {
+                                            // 이미 다른 파일로 분석이 시작되었으면 스킵
+                                            observedFiles.remove(file.absolutePath)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            directoryObserver?.startWatching()
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "FileObserver 시작 실패", e)
+        }
+    }
+    
+    /**
+     * 디렉토리 감시 중단
+     */
+    private fun stopDirectoryWatcher() {
+        try {
+            directoryObserver?.stopWatching()
+            directoryObserver = null
+        } catch (e: Exception) {
+            Log.e(TAG, "FileObserver 중단 실패", e)
+        }
+    }
+    
+    /**
+     * 찾은 파일로 분석 시작
+     */
+    private fun startAnalysisWithFile(recordingFile: File) {
+        if (!isMonitoring || currentCallId == null) {
+            return
+        }
+        
+        serviceScope.launch {
+            try {
+                Log.i(TAG, "========== 통화 시작 → 분석 시작: ${recordingFile.name} (${recordingFile.length()} bytes) ==========")
+                
+                // CallAnalyzer 시작
+                callAnalyzer.startAnalysis(
+                    sourceFile = recordingFile,
+                    callId = currentCallId!!,
+                    onResult = { result ->
+                        try {
+                            result.onSuccess { analysisResult ->
+                                // 피싱 의심 시 알림
+                                if (analysisResult.isPhishing) {
+                                    try {
+                                        showPhishingNotification(analysisResult.confidence)
+                                    } catch (e: Exception) {
+                                        Log.e(TAG, "알림 표시 실패", e)
+                                    }
+                                }
+                            }.onFailure { error ->
+                                Log.e(TAG, "분석 실패", error)
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "결과 처리 중 예외 발생", e)
+                        }
+                    }
+                )
+                
+            } catch (e: Exception) {
+                Log.e(TAG, "파일 분석 시작 실패", e)
+            }
         }
     }
     
     /**
      * 녹음 파일 찾기
-     * TODO: 실제 환경에 맞게 구현 필요
+     * 전화 시작 후 생성된 최신 녹음 파일을 찾는다.
+     * @param phoneNumber 전화번호 (현재는 사용하지 않음)
+     * @param afterTimestamp 이 타임스탬프 이후에 생성된 파일만 찾음 (전화 시작 시점)
      */
-    private fun findRecordingFile(phoneNumber: String?): File? {
+    private fun findRecordingFile(phoneNumber: String?, afterTimestamp: Long? = null): File? {
         return try {
             // 일반적인 녹음 파일 저장 경로들
             val possiblePaths = listOf(
+                "/storage/emulated/0/Recordings/Call",  // 실제 경로 추가
+                "/storage/emulated/0/Recordings",       // 상위 디렉토리도 확인
+                "/sdcard/Recordings/Call",
                 "/sdcard/Recordings",
                 "/sdcard/CallRecordings",
                 "/sdcard/Call",
@@ -235,43 +405,77 @@ class CallMonitoringService : Service() {
             for (path in possiblePaths) {
                 try {
                     val dir = File(path)
+                    
                     if (!dir.exists() || !dir.isDirectory) {
                         continue
                     }
                     
                     // 디렉토리 읽기 권한 확인
                     if (!dir.canRead()) {
-                        Log.w(TAG, "디렉토리 읽기 권한 없음: $path")
+                        continue
+                    }
+                    
+                    // 하위 디렉토리 포함하여 모든 오디오 파일 찾기
+                    val audioFiles = mutableListOf<File>()
+                    
+                    // 현재 디렉토리의 파일들 (한글 파일명 포함)
+                    val files = dir.listFiles()
+                    if (files != null) {
+                        audioFiles.addAll(files.filter { it.isFile && 
+                            (it.name.endsWith(".wav", ignoreCase = true) || 
+                             it.name.endsWith(".m4a", ignoreCase = true) ||
+                             it.name.endsWith(".mp3", ignoreCase = true) ||
+                             it.name.endsWith(".amr", ignoreCase = true) ||
+                             it.name.endsWith(".3gp", ignoreCase = true))
+                        })
+                        
+                        // 하위 디렉토리도 검색 (Call, CallRecordings 등)
+                        files.filter { it.isDirectory }.forEach { subDir ->
+                            try {
+                                val subFiles = subDir.listFiles()
+                                if (subFiles != null) {
+                                    audioFiles.addAll(subFiles.filter { it.isFile &&
+                                        (it.name.endsWith(".wav", ignoreCase = true) || 
+                                         it.name.endsWith(".m4a", ignoreCase = true) ||
+                                         it.name.endsWith(".mp3", ignoreCase = true) ||
+                                         it.name.endsWith(".amr", ignoreCase = true) ||
+                                         it.name.endsWith(".3gp", ignoreCase = true))
+                                    })
+                                }
+                            } catch (e: Exception) {
+                                // 하위 디렉토리 검색 실패 시 무시
+                            }
+                        }
+                    } else {
+                        continue
+                    }
+                    
+                    if (audioFiles.isEmpty()) {
                         continue
                     }
                     
                     // 가장 최근 파일 찾기
-                    val files = dir.listFiles()
-                    if (files == null) {
-                        Log.w(TAG, "디렉토리 파일 목록을 가져올 수 없음: $path")
-                        continue
+                    // afterTimestamp 이후에 생성된 파일만 필터링
+                    val recentFiles = if (afterTimestamp != null) {
+                        audioFiles.filter { it.lastModified() >= afterTimestamp }
+                    } else {
+                        audioFiles
                     }
                     
-                    val recentFile = files
-                        .filter { it.isFile }
-                        .filter { 
-                            it.name.endsWith(".wav", ignoreCase = true) || 
-                            it.name.endsWith(".m4a", ignoreCase = true) ||
-                            it.name.endsWith(".mp3", ignoreCase = true)
-                        }
-                        .maxByOrNull { it.lastModified() }
+                    val recentFile = recentFiles.maxByOrNull { it.lastModified() }
                     
                     if (recentFile != null) {
                         val timeDiff = System.currentTimeMillis() - recentFile.lastModified()
-                        Log.i(TAG, "========== 최근 파일 발견: ${recentFile.absolutePath}, 시간 차이: ${timeDiff}ms ==========")
-                        if (timeDiff < 10000) { // 10초 이내로 변경
-                            Log.i(TAG, "========== 녹음 파일 선택: ${recentFile.absolutePath} ==========")
-                            return recentFile
+                        val createdAfterCall = if (afterTimestamp != null) {
+                            recentFile.lastModified() >= afterTimestamp
                         } else {
-                            Log.w(TAG, "========== 파일이 너무 오래됨 (${timeDiff}ms > 10000ms) ==========")
+                            true
                         }
-                    } else {
-                        Log.w(TAG, "========== 해당 디렉토리에 녹음 파일 없음: $path ==========")
+                        
+                        // 전화 시작 이후 생성되었고, 10초 이내의 파일이면 선택
+                        if (createdAfterCall && timeDiff < 10000) {
+                            return recentFile
+                        }
                     }
                 } catch (e: SecurityException) {
                     Log.w(TAG, "파일 접근 권한 없음: $path", e)
@@ -302,6 +506,7 @@ class CallMonitoringService : Service() {
         Log.d(TAG, "CallMonitoringService 종료")
         
         try {
+            stopDirectoryWatcher()
             callStateObserver?.stop()
             callStateObserver = null
             

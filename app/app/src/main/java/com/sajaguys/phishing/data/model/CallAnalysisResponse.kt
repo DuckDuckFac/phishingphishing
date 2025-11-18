@@ -59,3 +59,5 @@ data class PhishingDetectionResult(
     val detectedPatterns: List<String>
 )
 
+
+

@@ -132,17 +132,20 @@ class CallAnalyzer @Inject constructor(
         
         snapshotCount++
         Log.i(TAG, "Step 2: 스냅샷 생성 중... (#$snapshotCount)")
+        Log.i(TAG, "Step 2: 원본 파일 - 경로: ${source.absolutePath}, 크기: ${source.length()} bytes, 존재: ${source.exists()}")
         
         try {
             // 1. 스냅샷 생성 (M4A 형식)
+            Log.i(TAG, "Step 2: RecordingSnapshotter.snapshotAndFinalize 호출 시작")
             val m4aSnapshot = RecordingSnapshotter.snapshotAndFinalize(
                 source = source,
                 workDir = workDir,
                 outDir = outDir
             )
             
+            Log.i(TAG, "Step 2: RecordingSnapshotter.snapshotAndFinalize 호출 완료")
             snapshotFile = m4aSnapshot
-            Log.i(TAG, "Step 2: ✅ 스냅샷 생성 완료 (${m4aSnapshot.length()} bytes)")
+            Log.i(TAG, "Step 2: ✅ 스냅샷 생성 완료 (${m4aSnapshot.length()} bytes, 경로: ${m4aSnapshot.absolutePath})")
             
             // 2. 서버에 전송
             Log.i(TAG, "Step 3: 서버 전송 중...")
@@ -150,6 +153,8 @@ class CallAnalyzer @Inject constructor(
                 snapshotFile = m4aSnapshot,
                 callId = callId
             )
+            
+            Log.i(TAG, "Step 3: 서버 API 호출 완료, 결과 처리 중...")
             
             // 3. 결과 처리
             result.onSuccess { analysisResult ->
@@ -187,7 +192,9 @@ class CallAnalyzer @Inject constructor(
             }
             
         } catch (e: Exception) {
-            Log.e(TAG, "스냅샷 생성/전송 실패", e)
+            Log.e(TAG, "Step 2: ❌ 스냅샷 생성/전송 실패", e)
+            Log.e(TAG, "Step 2: 예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
+            e.printStackTrace()
             onResultCallback?.invoke(Result.failure(e))
         }
     }
