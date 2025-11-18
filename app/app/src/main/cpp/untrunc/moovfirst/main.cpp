@@ -1,6 +1,8 @@
 #include "../atom.h"
 #include "../file.h"
 
+#include "system_time_compat.h"
+#include <ctime>
 #include <iostream>
 #include <deque>
 

@@ -1,5 +1,6 @@
 #!/bin/bash
 # Comprehensive dependency fixer for Android compatibility
+# Fixes ALL Linux-specific dependencies
 
 SO_FILE="$1"
 
@@ -13,7 +14,7 @@ echo "🔍 Analyzing dependencies of: $SO_FILE"
 # Install patchelf if not available
 if ! command -v patchelf >/dev/null 2>&1; then
     echo "📦 Installing patchelf..."
-    apt-get update -qq && apt-get install -y -qq patchelf readelf > /dev/null 2>&1
+    apt-get update -qq && apt-get install -y -qq patchelf binutils > /dev/null 2>&1
 fi
 
 # Show current dependencies
@@ -21,73 +22,71 @@ echo ""
 echo "📋 Current dependencies:"
 readelf -d "$SO_FILE" 2>/dev/null | grep NEEDED || echo "  (readelf not available)"
 
-# Check for libm.so.6
-NEEDS_FIXING=0
-if readelf -d "$SO_FILE" 2>/dev/null | grep -q "libm\.so\.6"; then
-    echo ""
-    echo "⚠️  Found libm.so.6 dependency - needs fixing!"
-    NEEDS_FIXING=1
-fi
+# List of problematic dependencies to fix
+# Android doesn't have versioned libraries or Linux-specific libraries
+PROBLEMATIC_DEPS=(
+    "libgcc_s.so.1"
+    "libm.so.6"
+    "libc.so.6"
+    "libstdc++.so.6"
+    "ld-linux-aarch64.so.1"
+)
 
-if [ $NEEDS_FIXING -eq 1 ]; then
-    # Method 1: Replace libm.so.6 with libm.so
-    echo ""
-    echo "🔧 Method 1: Replacing libm.so.6 -> libm.so..."
-    if patchelf --replace-needed libm.so.6 libm.so "$SO_FILE" 2>&1; then
-        echo "✅ Successfully replaced libm.so.6 with libm.so"
-        
-        # Verify the change
+FIXED_COUNT=0
+FAILED_COUNT=0
+
+echo ""
+echo "🔧 Fixing Android-incompatible dependencies..."
+
+for dep in "${PROBLEMATIC_DEPS[@]}"; do
+    if readelf -d "$SO_FILE" 2>/dev/null | grep -q "$dep"; then
         echo ""
-        echo "✅ Verification after Method 1:"
-        readelf -d "$SO_FILE" 2>/dev/null | grep NEEDED || echo "  (readelf not available)"
+        echo "⚠️  Found: $dep"
         
-        # Double check
-        if readelf -d "$SO_FILE" 2>/dev/null | grep -q "libm\.so\.6"; then
-            echo "⚠️  libm.so.6 still present after Method 1, trying Method 2..."
-            NEEDS_FIXING=2
+        # Try to remove it
+        if patchelf --remove-needed "$dep" "$SO_FILE" 2>&1; then
+            echo "✅ Removed: $dep"
+            FIXED_COUNT=$((FIXED_COUNT + 1))
         else
-            NEEDS_FIXING=0
-            echo "✅ libm.so.6 successfully removed!"
+            echo "❌ Failed to remove: $dep"
+            FAILED_COUNT=$((FAILED_COUNT + 1))
         fi
-    else
-        echo "⚠️  Method 1 failed, trying Method 2..."
-        NEEDS_FIXING=2
     fi
-fi
+done
 
-if [ $NEEDS_FIXING -eq 2 ]; then
-    # Method 2: Remove libm dependency entirely
-    echo ""
-    echo "🔧 Method 2: Removing libm dependency entirely..."
-    if patchelf --remove-needed libm.so.6 "$SO_FILE" 2>&1; then
-        echo "✅ Successfully removed libm.so.6 dependency"
-        
-        # Verify
-        echo ""
-        echo "✅ Verification after Method 2:"
-        readelf -d "$SO_FILE" 2>/dev/null | grep NEEDED || echo "  (readelf not available)"
-        
-        NEEDS_FIXING=0
-    else
-        echo "⚠️  Method 2 also failed"
-    fi
-fi
+# Summary
+echo ""
+echo "📊 Summary:"
+echo "  - Fixed: $FIXED_COUNT dependencies"
+echo "  - Failed: $FAILED_COUNT dependencies"
 
 # Final check
 echo ""
 echo "📊 Final dependencies:"
 if command -v readelf >/dev/null 2>&1; then
-    readelf -d "$SO_FILE" | grep NEEDED
+    FINAL_DEPS=$(readelf -d "$SO_FILE" | grep NEEDED)
+    echo "$FINAL_DEPS"
     
-    if readelf -d "$SO_FILE" | grep -q "libm\.so\.6"; then
+    # Check for any remaining problematic dependencies
+    HAS_PROBLEMS=0
+    for dep in "${PROBLEMATIC_DEPS[@]}"; do
+        if echo "$FINAL_DEPS" | grep -q "$dep"; then
+            echo ""
+            echo "❌ WARNING: $dep dependency still exists!"
+            HAS_PROBLEMS=1
+        fi
+    done
+    
+    if [ $HAS_PROBLEMS -eq 0 ]; then
         echo ""
-        echo "❌ WARNING: libm.so.6 dependency still exists!"
-        echo "   This library may fail to load on Android."
-        exit 1
+        echo "✅ All problematic dependencies removed!"
+        echo "✅ Library should work on Android now"
+        exit 0
     else
         echo ""
-        echo "✅ All dependencies are Android-compatible!"
-        exit 0
+        echo "❌ Some problematic dependencies remain"
+        echo "   This library may fail to load on Android"
+        exit 1
     fi
 else
     echo "  (readelf not available - cannot verify)"

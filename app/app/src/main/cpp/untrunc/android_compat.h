@@ -24,7 +24,7 @@
 
 // Include time.h FIRST before any C++ headers
 // This prevents tm struct conflicts with C++ standard library
-#include <time.h>
+#include "system_time_compat.h"
 
 #ifdef __ANDROID__
     // Declare nanosleep if not available

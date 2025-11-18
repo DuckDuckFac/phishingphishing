@@ -4,6 +4,8 @@
 
 //TODO could tell from the working sample which types are used.
 #include <set>
+#include "system_time_compat.h"
+#include <ctime>
 #include <iostream>
 using namespace std;
 Match Codec::cammMatch(const unsigned char *start, int maxlength) {

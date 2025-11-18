@@ -24,16 +24,16 @@
 #include <stdint.h>
 
 #include "libavutil/buffer.h"
-#include "libavutil/error.h"
-#include "libavutil/log.h"
-#include "codec_id.h"
+#include "avcodec.h"
 #include "get_bits.h"
 
 #define MAX_MBPAIR_SIZE (256*1024) // a tighter bound could be calculated if someone cares about a few bytes
 
 typedef struct H2645NAL {
-    const uint8_t *data;
+    uint8_t *rbsp_buffer;
+
     int size;
+    const uint8_t *data;
 
     /**
      * Size, in bits, of just the data, excluding the stop bit and any trailing
@@ -52,11 +52,6 @@ typedef struct H2645NAL {
     int type;
 
     /**
-     * H.264 only, nal_ref_idc
-     */
-    int ref_idc;
-
-    /**
      * HEVC only, nuh_temporal_id_plus_1 - 1
      */
     int temporal_id;
@@ -69,6 +64,10 @@ typedef struct H2645NAL {
     int skipped_bytes;
     int skipped_bytes_pos_size;
     int *skipped_bytes_pos;
+    /**
+     * H.264 only, nal_ref_idc
+     */
+    int ref_idc;
 } H2645NAL;
 
 typedef struct H2645RBSP {
@@ -93,12 +92,6 @@ typedef struct H2645Packet {
 int ff_h2645_extract_rbsp(const uint8_t *src, int length, H2645RBSP *rbsp,
                           H2645NAL *nal, int small_padding);
 
-enum {
-    H2645_FLAG_IS_NALFF =         (1 << 0),
-    H2645_FLAG_SMALL_PADDING =    (1 << 1),
-    H2645_FLAG_USE_REF =          (1 << 2),
-};
-
 /**
  * Split an input packet into NAL units.
  *
@@ -109,14 +102,13 @@ enum {
  * packet's H2645RBSP.
  *
  * If the packet's rbsp_buffer_ref is not NULL, the underlying AVBuffer must
- * own rbsp_buffer. If not and rbsp_buffer is not NULL, H2645_FLAG_USE_REF
- * must not be set in flags.
- * If H2645_FLAG_USE_REF is set in flags, rbsp_buffer will be reference-counted
- * and owned by the underlying AVBuffer of rbsp_buffer_ref.
+ * own rbsp_buffer. If not and rbsp_buffer is not NULL, use_ref must be 0.
+ * If use_ref is set, rbsp_buffer will be reference-counted and owned by
+ * the underlying AVBuffer of rbsp_buffer_ref.
  */
 int ff_h2645_packet_split(H2645Packet *pkt, const uint8_t *buf, int length,
-                          void *logctx, int nal_length_size,
-                          enum AVCodecID codec_id, int flags);
+                          void *logctx, int is_nalff, int nal_length_size,
+                          enum AVCodecID codec_id, int small_padding, int use_ref);
 
 /**
  * Free all the allocated memory in the packet.

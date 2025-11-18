@@ -20,13 +20,15 @@
 //==================================================================//
 
 // Android NDK compatibility: include this FIRST
-#include "android_compat.h"
+// #include "android_compat.h" // Not needed for Linux
 #include <cassert>
 #include <vector>
 #include <set>
 #include <algorithm>
 #include <functional>
 #include <string>
+#include "system_time_compat.h"
+#include <ctime>
 #include <iostream>
 #include <ios>          // Pre-C++11: may not be included by <iostream>.
 #include <iomanip>

@@ -1,6 +1,8 @@
 #include "codec.h"
 
 #include <set>
+#include "system_time_compat.h"
+#include <ctime>
 #include <iostream>
 using namespace std;
 Match Codec::gpmdMatch(const unsigned char *start, int maxlength) {

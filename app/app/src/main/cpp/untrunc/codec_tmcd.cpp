@@ -47,6 +47,8 @@ This entry contains a text item specifying the name of the source tape.
 */
 
 
+#include "system_time_compat.h"
+#include <ctime>
 #include <iostream>
 using namespace std;
 Match Codec::tmcdMatch(const unsigned char *start, int maxlength) {

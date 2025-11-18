@@ -3,6 +3,8 @@
 #include <string.h>
 #include "avlog.h"
 #include "ffmpeg_compat.h"
+#include "system_time_compat.h"
+#include <ctime>
 #include <iostream>
 using namespace std;
 //#include <get_bits.h>

@@ -19,12 +19,14 @@
 														*/
 
 // Android NDK compatibility: include this FIRST
-#include "android_compat.h"
+// #include "android_compat.h" // Not needed for Linux // Required for Android NDK
 #include "mp4.h"
 #include "atom.h"
 #include "log.h"
 
 #include <cstdlib>
+#include "system_time_compat.h"
+#include <ctime>
 #include <iostream>
 #include <string>
 using namespace std;

@@ -7,8 +7,36 @@ set -e
 echo "🔨 Building untrunc for Android ARM64 (Improved Version)..."
 
 # Toolchain
-CXX=${CXX:-aarch64-linux-gnu-g++}
-STRIP=${STRIP:-aarch64-linux-gnu-strip}
+API_LEVEL=${API_LEVEL:-26}
+TARGET_HOST=aarch64-linux-android
+
+if [ -n "$ANDROID_NDK_HOME" ]; then
+    if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "win32" || "$OSTYPE" == "cygwin" ]]; then
+        NDK_HOST_TAG="windows-x86_64"
+    elif [[ "$OSTYPE" == darwin* ]]; then
+        NDK_HOST_TAG="darwin-x86_64"
+    else
+        NDK_HOST_TAG="linux-x86_64"
+    fi
+
+    TOOLCHAIN="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/${NDK_HOST_TAG}"
+    SYSROOT="${TOOLCHAIN}/sysroot"
+    if [ ! -d "$TOOLCHAIN" ]; then
+        echo "❌ NDK toolchain not found at: $TOOLCHAIN"
+        exit 1
+    fi
+
+    CXX=${CXX:-${TOOLCHAIN}/bin/${TARGET_HOST}${API_LEVEL}-clang++}
+    STRIP=${STRIP:-${TOOLCHAIN}/bin/llvm-strip}
+    CC=${CC:-${TOOLCHAIN}/bin/${TARGET_HOST}${API_LEVEL}-clang}
+    echo "✅ Using Android NDK toolchain: $TOOLCHAIN"
+else
+    echo "⚠️  ANDROID_NDK_HOME not set. Falling back to system cross compiler."
+    CXX=${CXX:-aarch64-linux-gnu-g++}
+    STRIP=${STRIP:-aarch64-linux-gnu-strip}
+    CC=${CC:-aarch64-linux-gnu-gcc}
+    SYSROOT="/usr/aarch64-linux-gnu"
+fi
 
 # Source files
 SOURCES=(
@@ -40,13 +68,33 @@ SOURCES=(
     untrunc_wrapper.cpp
 )
 
-# Compiler flags
-CXXFLAGS="-std=gnu++17 -fPIC -O3 -DNDEBUG -D_FILE_OFFSET_BITS=64 \
- -DVERBOSE -DVERBOSE1 \
- -D_GNU_SOURCE -pthread -include clockid_fix.h \
- -static-libstdc++"
+EXTRA_C_SOURCES=(
+    neon_stubs.c
+    libav/include/libavcodec/mpegaudiodecheader.c
+    libav/libavcodec/mpegaudiodata.c
+)
 
-INCLUDES="-I. -I./libav -I./libav/libavcodec -I./libav/libavformat -I./libav/libavutil -I./libav/libavresample"
+# Compiler flags
+UNTRUNC_TIME_HEADER="${SYSROOT}/usr/include/time.h"
+
+CXXFLAGS="-std=gnu++17 -fPIC -O3 -DNDEBUG \
+ -D_FILE_OFFSET_BITS=64 \
+ -DVERBOSE -DVERBOSE1 \
+ -D_POSIX_C_SOURCE=200809L \
+ -D_GNU_SOURCE \
+ -D_DEFAULT_SOURCE \
+ -D_LIBCPP_DISABLE_AVAILABILITY=1 \
+ -DUNTRUNC_SYS_TIME_H=\"${UNTRUNC_TIME_HEADER}\" \
+ -pthread \
+ -fno-strict-aliasing \
+ -Wno-unused-variable \
+ -Wno-unused-function \
+ -Wno-deprecated-declarations \
+ -Wno-register \
+ -include android_fix.h \
+ -include clockid_fix.h"
+
+INCLUDES="-I. -I./libav -I./libav/libavcodec -I./libav/libavformat -I./libav/libavutil -I./libav/libavresample -I${SYSROOT}/usr/include"
 
 # Improved linker flags with version script
 # Key improvements:
@@ -54,18 +102,16 @@ INCLUDES="-I. -I./libav -I./libav/libavcodec -I./libav/libavformat -I./libav/lib
 # 2. Static link libm using --whole-archive to ensure all symbols are included
 # 3. Link libm.a BEFORE FFmpeg libraries so FFmpeg uses our static libm
 # 4. Use -Wl,-Bsymbolic to prefer local symbols over external ones
+ANDROID_LIB_DIR="${SYSROOT}/usr/lib/${TARGET_HOST}/${API_LEVEL}"
 LIBS="-Wl,--version-script=untrunc.version \
 -Wl,-Bsymbolic \
--Wl,-Bstatic \
--L/usr/aarch64-linux-gnu/lib \
--Wl,--whole-archive /usr/aarch64-linux-gnu/lib/libm.a -Wl,--no-whole-archive \
--lz \
--Wl,-Bdynamic \
+-L${ANDROID_LIB_DIR} \
+-llog -landroid \
 -L./libav/libavformat -lavformat \
 -L./libav/libavcodec -lavcodec \
 -L./libav/libavresample -lavresample \
 -L./libav/libavutil -lavutil \
--lpthread"
+-lz"
 
 # Prepare source files
 echo "🔧 Preparing source files for Linux build..."
@@ -83,6 +129,22 @@ for src in "${SOURCES[@]}"; do
     $CXX $CXXFLAGS $INCLUDES -c "$src" -o "${src%.cpp}.o"
 done
 
+for csrc in "${EXTRA_C_SOURCES[@]}"; do
+    if [ -f "$csrc" ]; then
+        echo "  Compiling $csrc..."
+        $CC -std=c17 -fPIC -O3 -DNDEBUG \
+            -DUNTRUNC_SYS_TIME_H=\"${UNTRUNC_TIME_HEADER}\" \
+            -D_POSIX_C_SOURCE=200809L \
+            -D_GNU_SOURCE \
+            -D_DEFAULT_SOURCE \
+            -fno-strict-aliasing \
+            -Wno-unused-function \
+            -Wno-unused-variable \
+            -include android_fix.h \
+            $INCLUDES -c "$csrc" -o "${csrc%.c}.o"
+    fi
+done
+
 # Link shared library
 echo "🔗 Linking shared library with improved flags..."
 
@@ -90,7 +152,6 @@ $CXX $CXXFLAGS -shared -fPIC \
     -o libuntrunc.so \
     *.o \
     $LIBS \
-    -static-libstdc++ \
     -Wl,-soname,libuntrunc.so \
     -Wl,--no-undefined-version \
     -Wl,--allow-multiple-definition \
@@ -106,18 +167,7 @@ if [ $LINK_SUCCESS -ne 0 ]; then
     $CXX $CXXFLAGS -shared -fPIC \
         -o libuntrunc.so \
         *.o \
-        -Wl,-Bsymbolic \
-        -Wl,-Bstatic \
-        -L/usr/aarch64-linux-gnu/lib \
-        -Wl,--whole-archive /usr/aarch64-linux-gnu/lib/libm.a -Wl,--no-whole-archive \
-        -lz \
-        -Wl,-Bdynamic \
-        -L./libav/libavformat -lavformat \
-        -L./libav/libavcodec -lavcodec \
-        -L./libav/libavresample -lavresample \
-        -L./libav/libavutil -lavutil \
-        -lpthread \
-        -static-libstdc++ \
+        $LIBS \
         -Wl,-soname,libuntrunc.so \
         -Wl,--no-undefined-version \
         -Wl,--allow-multiple-definition \

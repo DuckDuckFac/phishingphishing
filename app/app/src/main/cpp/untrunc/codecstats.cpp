@@ -5,6 +5,8 @@
 
 #include <map>
 #include <iomanip>
+#include "system_time_compat.h"
+#include <ctime>
 #include <iostream>
 
 #include <math.h>

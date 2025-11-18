@@ -13,6 +13,8 @@
 	https://github.com/stilldavid/gopro-utils can parse the gpmd codec.
 	*/
 
+#include "system_time_compat.h"
+#include <ctime>
 #include <iostream>
 using namespace std;
 

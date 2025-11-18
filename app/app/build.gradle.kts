@@ -13,8 +13,8 @@ android {
     namespace = "com.sajaguys.phishing"
     compileSdk = 35
     
-    // NDK 버전 명시적 지정 (25로 다운그레이드)
-    ndkVersion = "25.2.9519653"
+    // NDK 버전 명시적 지정 (r26으로 업그레이드 - <locale> 버그 수정됨)
+    ndkVersion = "26.3.11579264"
 
     // local.properties 읽기
     val properties = Properties()
@@ -142,6 +142,10 @@ dependencies {
     // 현재는 JNI를 직접 구현하거나, GitHub에서 AAR 파일 다운로드 필요
 
     testImplementation(libs.junit)
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
+    testImplementation("org.mockito.kotlin:mockito-kotlin:5.2.1")
+    testImplementation("org.mockito:mockito-core:5.8.0")
+    
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

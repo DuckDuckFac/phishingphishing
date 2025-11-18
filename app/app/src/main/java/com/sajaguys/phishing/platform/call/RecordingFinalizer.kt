@@ -18,7 +18,150 @@ object RecordingFinalizer {
     enum class AudioFmt { AAC_ADTS, AMR_NB, AMR_WB, WAV, MP3, UNKNOWN }
 
     /**
-     * untrunc을 사용하여 깨진 녹음 파일 복구
+     * FFmpegKit을 사용하여 깨진 녹음 파일 복구 (간단한 remux 방식)
+     * 깨진 파일의 raw 스트림을 새 컨테이너(m4a/mp4)로 재래핑
+     * untrunc 대신 사용 가능한 더 간단한 접근 방식
+     * 
+     * @param brokenFile 깨진/truncated 파일
+     * @param outDir 출력 디렉토리
+     * @return 복구된 파일, 실패 시 null
+     */
+    fun repairWithFFmpegRemux(
+        brokenFile: File,
+        outDir: File
+    ): File? {
+        Log.i("REC-TEST", "[repairWithFFmpegRemux] === FFmpeg remux 복구 시작 ===")
+        Log.i("REC-TEST", "[repairWithFFmpegRemux] 깨진 파일: ${brokenFile.absolutePath}")
+        Log.i("REC-TEST", "[repairWithFFmpegRemux]   - 존재: ${brokenFile.exists()}")
+        Log.i("REC-TEST", "[repairWithFFmpegRemux]   - 크기: ${brokenFile.length()} bytes")
+        
+        return try {
+            // 입력 파일 검증
+            if (!brokenFile.exists() || !brokenFile.isFile || brokenFile.length() == 0L) {
+                Log.e("RecordingFinalizer", "❌ 깨진 파일이 유효하지 않음: ${brokenFile.absolutePath}")
+                return null
+            }
+            
+            // 출력 디렉토리 생성
+            if (!outDir.exists()) {
+                if (!outDir.mkdirs()) {
+                    Log.e("RecordingFinalizer", "❌ 출력 디렉토리 생성 실패: ${outDir.absolutePath}")
+                    return null
+                }
+            }
+
+            val outputFile = File(outDir, brokenFile.nameWithoutExtension + "_remuxed.m4a")
+            Log.i("RecordingFinalizer", "출력 파일: ${outputFile.absolutePath}")
+            
+            // 기존 출력 파일 삭제
+            if (outputFile.exists()) {
+                outputFile.delete()
+            }
+            
+            // 전략 1: 기본 remux (에러 무시 옵션 포함)
+            Log.i("REC-TEST", "[repairWithFFmpegRemux] 전략 1: 기본 remux 시도 (에러 무시)")
+            Log.i("REC-TEST", "[repairWithFFmpegRemux] 입력 파일: ${brokenFile.absolutePath}, 크기: ${brokenFile.length()} bytes")
+            val strategy1Cmd = listOf(
+                "-y",
+                "-err_detect", "ignore_err",  // 에러 무시
+                "-fflags", "+genpts",  // 타임스탬프 재생성
+                "-i", brokenFile.absolutePath,
+                "-c", "copy",  // 스트림 복사 (재인코딩 없음)
+                "-movflags", "+faststart+empty_moov",  // 빠른 시작 + 빈 moov
+                "-avoid_negative_ts", "make_zero",  // 음수 타임스탬프 처리
+                outputFile.absolutePath
+            )
+            
+            if (executeAndValidate(strategy1Cmd, outputFile)) {
+                Log.i("REC-TEST", "[repairWithFFmpegRemux] ✅ 전략 1 성공: ${outputFile.absolutePath}, 크기: ${outputFile.length()} bytes")
+                return outputFile
+            } else {
+                Log.w("REC-TEST", "[repairWithFFmpegRemux] ❌ 전략 1 실패: ${outputFile.absolutePath}")
+            }
+            
+            // 전략 2: frag_keyframe 옵션 추가
+            Log.i("REC-TEST", "[repairWithFFmpegRemux] 전략 2: frag_keyframe 옵션 추가")
+            val strategy2Cmd = listOf(
+                "-y",
+                "-err_detect", "ignore_err",
+                "-fflags", "+genpts",
+                "-i", brokenFile.absolutePath,
+                "-c", "copy",
+                "-movflags", "+faststart+frag_keyframe+empty_moov+default_base_moof",
+                "-avoid_negative_ts", "make_zero",
+                outputFile.absolutePath
+            )
+            
+            if (executeAndValidate(strategy2Cmd, outputFile)) {
+                Log.i("REC-TEST", "[repairWithFFmpegRemux] ✅ 전략 2 성공: ${outputFile.absolutePath}, 크기: ${outputFile.length()} bytes")
+                return outputFile
+            } else {
+                Log.w("REC-TEST", "[repairWithFFmpegRemux] ❌ 전략 2 실패: ${outputFile.absolutePath}")
+            }
+            
+            // 전략 3: skip_initial_bytes 시도 (헤더가 깨진 경우)
+            Log.i("REC-TEST", "[repairWithFFmpegRemux] 전략 3: skip_initial_bytes 시도")
+            val strategy3Cmd = listOf(
+                "-y",
+                "-err_detect", "ignore_err",
+                "-fflags", "+genpts+ignidx",  // 인덱스 무시
+                "-skip_initial_bytes", "0",  // 초기 바이트 스킵 (필요시 조정)
+                "-i", brokenFile.absolutePath,
+                "-c", "copy",
+                "-movflags", "+faststart+empty_moov",
+                "-avoid_negative_ts", "make_zero",
+                outputFile.absolutePath
+            )
+            
+            if (executeAndValidate(strategy3Cmd, outputFile)) {
+                Log.i("REC-TEST", "[repairWithFFmpegRemux] ✅ 전략 3 성공: ${outputFile.absolutePath}, 크기: ${outputFile.length()} bytes")
+                return outputFile
+            } else {
+                Log.w("REC-TEST", "[repairWithFFmpegRemux] ❌ 전략 3 실패: ${outputFile.absolutePath}")
+            }
+            
+            // 전략 4: mp4 포맷으로 시도
+            Log.i("REC-TEST", "[repairWithFFmpegRemux] 전략 4: mp4 포맷으로 시도")
+            val outputFileMp4 = File(outDir, brokenFile.nameWithoutExtension + "_remuxed.mp4")
+            if (outputFileMp4.exists()) {
+                outputFileMp4.delete()
+            }
+            
+            val strategy4Cmd = listOf(
+                "-y",
+                "-err_detect", "ignore_err",
+                "-fflags", "+genpts",
+                "-i", brokenFile.absolutePath,
+                "-c", "copy",
+                "-f", "mp4",  // 명시적으로 mp4 포맷 지정
+                "-movflags", "+faststart+empty_moov",
+                "-avoid_negative_ts", "make_zero",
+                outputFileMp4.absolutePath
+            )
+            
+            if (executeAndValidate(strategy4Cmd, outputFileMp4)) {
+                Log.i("REC-TEST", "[repairWithFFmpegRemux] ✅ 전략 4 성공: ${outputFileMp4.absolutePath}, 크기: ${outputFileMp4.length()} bytes")
+                return outputFileMp4
+            } else {
+                Log.w("REC-TEST", "[repairWithFFmpegRemux] ❌ 전략 4 실패: ${outputFileMp4.absolutePath}")
+            }
+            
+            Log.w("REC-TEST", "[repairWithFFmpegRemux] ⚠️ 모든 FFmpeg remux 전략 실패 (4개 전략 모두 실패)")
+            null
+            
+        } catch (e: Exception) {
+            Log.e("REC-TEST", "[repairWithFFmpegRemux] ❌ FFmpeg remux 복구 예외", e)
+            Log.e("REC-TEST", "[repairWithFFmpegRemux] 예외 타입: ${e.javaClass.name}")
+            Log.e("REC-TEST", "[repairWithFFmpegRemux] 예외 메시지: ${e.message}")
+            e.printStackTrace()
+            null
+        } finally {
+            Log.i("REC-TEST", "[repairWithFFmpegRemux] === FFmpeg remux 복구 종료 ===")
+        }
+    }
+
+    /**
+     * untrunc을 사용하여 깨진 녹음 파일 복구 (레거시 - FFmpeg remux 실패 시 사용)
      * @param brokenFile 깨진/truncated 파일
      * @param referenceFile 정상적인 레퍼런스 파일 (같은 앱에서 녹화한 정상 파일)
      * @param outDir 출력 디렉토리
@@ -156,10 +299,12 @@ object RecordingFinalizer {
     }
 
     fun finalizeToPlayable(source: File, outDir: File): File {
+        Log.i("REC-TEST", "[finalizeToPlayable] 시작: ${source.absolutePath}, 크기: ${source.length()} bytes")
         require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
         if (!outDir.exists()) outDir.mkdirs()
 
         val fmt = probeFormat(source)
+        Log.i("REC-TEST", "[finalizeToPlayable] 포맷 감지: $fmt")
         val out = when (fmt) {
             AudioFmt.AAC_ADTS -> File(outDir, source.nameWithoutExtension + ".m4a")
             AudioFmt.AMR_NB, AudioFmt.AMR_WB -> File(outDir, source.nameWithoutExtension + ".3gp")
@@ -167,6 +312,7 @@ object RecordingFinalizer {
             AudioFmt.MP3 -> File(outDir, source.nameWithoutExtension + ".mp3")
             AudioFmt.UNKNOWN -> File(outDir, source.nameWithoutExtension + ".m4a")
         }
+        Log.i("REC-TEST", "[finalizeToPlayable] 출력 파일: ${out.absolutePath}")
 
         val copyCmd = listOf(
             "-y",
@@ -175,26 +321,32 @@ object RecordingFinalizer {
             "-c", "copy",
             out.absolutePath
         )
+        Log.i("REC-TEST", "[finalizeToPlayable] FFmpeg 명령어 실행 시도...")
 
         val copySuccess = executeAndValidate(copyCmd, out)
         if (copySuccess) {
-            Log.i("RecordingFinalizer", "파일 생성 완료: ${out.absolutePath}, 크기: ${out.length()} bytes")
+            Log.i("REC-TEST", "[finalizeToPlayable] ✅ FFmpeg copy 성공: ${out.absolutePath}, 크기: ${out.length()} bytes")
             return out
         }
+        Log.w("REC-TEST", "[finalizeToPlayable] ❌ FFmpeg copy 실패")
 
         // MediaMuxer를 활용한 재래핑 시도
+        Log.i("REC-TEST", "[finalizeToPlayable] MediaMuxer 재래핑 시도...")
         LiveRecordingFormatter.rewriteWithMuxer(source, outDir)?.let { muxed ->
-            Log.i("RecordingFinalizer", "MediaMuxer 재래핑 결과 사용: ${muxed.absolutePath}")
+            Log.i("REC-TEST", "[finalizeToPlayable] ✅ MediaMuxer 재래핑 성공: ${muxed.absolutePath}")
             return muxed
         }
+        Log.w("REC-TEST", "[finalizeToPlayable] ❌ MediaMuxer 재래핑 실패")
 
-        Log.w("RecordingFinalizer", "FFmpeg copy/MediaMuxer 실패, PCM 변환을 시도합니다")
+        Log.w("REC-TEST", "[finalizeToPlayable] PCM 변환 시도...")
         val transcoded = transcodeToPcmWave(source, outDir)
         if (transcoded != null) {
-            Log.i("RecordingFinalizer", "PCM WAV로 대체 생성 완료: ${transcoded.absolutePath}, 크기: ${transcoded.length()} bytes")
+            Log.i("REC-TEST", "[finalizeToPlayable] ✅ PCM WAV 변환 성공: ${transcoded.absolutePath}, 크기: ${transcoded.length()} bytes")
             return transcoded
         }
+        Log.w("REC-TEST", "[finalizeToPlayable] ❌ PCM 변환 실패")
 
+        Log.e("REC-TEST", "[finalizeToPlayable] ❌ 모든 방법 실패: ${source.absolutePath}")
         throw IllegalStateException("Finalized file was not created for ${source.absolutePath}")
     }
 
@@ -282,17 +434,23 @@ object RecordingFinalizer {
         val logs = session.allLogsAsString
         if (ReturnCode.isSuccess(returnCode)) {
             if (expectedOut.exists() && expectedOut.length() > 0) {
+                Log.i("REC-TEST", "[FFmpeg] ✅ 성공: ${expectedOut.absolutePath}, 크기: ${expectedOut.length()} bytes")
                 return true
             }
-            Log.w("RecordingFinalizer", "FFmpeg 성공했지만 출력 파일이 비어있음: ${expectedOut.absolutePath}\n$logs")
+            Log.w("REC-TEST", "[FFmpeg] ⚠️ 성공했지만 출력 파일이 비어있음: ${expectedOut.absolutePath}")
+            Log.w("REC-TEST", "[FFmpeg] 로그:\n$logs")
             return false
         }
 
         val failReason = session.failStackTrace ?: "Unknown"
-        Log.w(
-            "RecordingFinalizer",
-            "FFmpeg 실패 (rc=${returnCode?.value}): $command\n$logs\n$failReason"
-        )
+        Log.w("REC-TEST", "[FFmpeg] ❌ 실패 (returnCode=${returnCode?.value})")
+        Log.w("REC-TEST", "[FFmpeg] 명령어: $command")
+        Log.w("REC-TEST", "[FFmpeg] 출력 파일: ${expectedOut.absolutePath}")
+        Log.w("REC-TEST", "[FFmpeg] 출력 파일 존재: ${expectedOut.exists()}, 크기: ${expectedOut.length()} bytes")
+        Log.w("REC-TEST", "[FFmpeg] 로그:\n$logs")
+        if (failReason != "Unknown") {
+            Log.w("REC-TEST", "[FFmpeg] 실패 스택 트레이스:\n$failReason")
+        }
         return false
     }
 

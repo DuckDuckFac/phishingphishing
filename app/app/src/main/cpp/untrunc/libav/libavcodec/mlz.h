@@ -42,7 +42,7 @@ typedef struct MLZDict {
     int  match_len;
 } MLZDict;
 
-/** MLZ data structure
+/** MLZ data strucure
  */
 typedef struct MLZ {
     int dic_code_bit;
@@ -57,7 +57,7 @@ typedef struct MLZ {
 
 /** Initialize the dictionary
  */
-int ff_mlz_init_dict(void *context, MLZ *mlz);
+void ff_mlz_init_dict(void* context, MLZ *mlz);
 
 /** Flush the dictionary
  */

@@ -22,16 +22,12 @@
 #ifndef AVCODEC_CAVS_H
 #define AVCODEC_CAVS_H
 
-#include <stddef.h>
-#include <stdint.h>
-
-#include "libavutil/frame.h"
 #include "libavutil/mem_internal.h"
 
-#include "avcodec.h"
 #include "cavsdsp.h"
 #include "blockdsp.h"
 #include "h264chroma.h"
+#include "idctdsp.h"
 #include "get_bits.h"
 #include "videodsp.h"
 
@@ -146,7 +142,7 @@ enum cavs_mv_loc {
   MV_BWD_X3
 };
 
-typedef struct cavs_vector {
+DECLARE_ALIGNED(8, typedef, struct) {
     int16_t x;
     int16_t y;
     int16_t dist;
@@ -170,6 +166,7 @@ typedef struct AVSContext {
     AVCodecContext *avctx;
     BlockDSPContext bdsp;
     H264ChromaContext h264chroma;
+    IDCTDSPContext idsp;
     VideoDSPContext vdsp;
     CAVSDSPContext  cdsp;
     GetBitContext gb;
@@ -207,7 +204,7 @@ typedef struct AVSContext {
        D is the macroblock to the top-left (0)
 
        the same is repeated for backward motion vectors */
-    DECLARE_ALIGNED(8, cavs_vector, mv)[2*4*3];
+    cavs_vector mv[2*4*3];
     cavs_vector *top_mv[2];
     cavs_vector *col_mv;
 
@@ -223,7 +220,7 @@ typedef struct AVSContext {
     int qp_fixed;
     int pic_qp_fixed;
     int cbp;
-    uint8_t permutated_scantable[64];
+    ScanTable scantable;
 
     /** intra prediction is done with un-deblocked samples
      they are saved here before deblocking the MB  */

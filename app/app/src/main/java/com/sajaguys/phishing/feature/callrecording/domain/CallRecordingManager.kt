@@ -62,7 +62,7 @@ class CallRecordingManager @Inject constructor(
         destFile
     }
 
-    suspend fun createLiveSnapshot(source: File): SnapshotResult? = withContext(Dispatchers.IO) {
+    suspend fun createLiveSnapshot(source: File, attemptRepair: Boolean = true): SnapshotResult? = withContext(Dispatchers.IO) {
         if (!source.exists()) {
             Log.w(TAG, "스냅샷 대상 파일이 존재하지 않습니다: ${source.absolutePath}")
             return@withContext null
@@ -74,11 +74,14 @@ class CallRecordingManager @Inject constructor(
             if (!workDir.exists()) workDir.mkdirs()
             if (!liveDir.exists()) liveDir.mkdirs()
 
-            Log.d(TAG, "스냅샷 생성 시작: source=${source.absolutePath}, size=${source.length()} bytes")
+            Log.d(TAG, "스냅샷 생성 시작: source=${source.absolutePath}, size=${source.length()} bytes, attemptRepair=$attemptRepair")
             
-            val snapshot = RecordingSnapshotter.snapshotAndFinalize(source, workDir, liveDir, context)
+            // 스냅샷 생성 (복구 시도는 attemptRepair 파라미터로 제어)
+            val snapshot = RecordingSnapshotter.snapshotOnly(source, workDir, liveDir, context, attemptRepair)
             
-            // 스냅샷 검증
+            Log.i(TAG, "✅ 스냅샷 저장 완료: ${snapshot.absolutePath}, size=${snapshot.length()} bytes")
+            
+            // 복구된 파일 검증
             val validationResult = validateSnapshot(snapshot)
             if (validationResult.isValid) {
                 Log.i(TAG, "✅ 스냅샷 생성 및 검증 성공: ${snapshot.absolutePath}, duration=${validationResult.durationMs}ms")

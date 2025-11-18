@@ -6,6 +6,7 @@ import android.util.Log
 import com.sajaguys.phishing.platform.stt.WhisperEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileWriter
@@ -21,6 +22,7 @@ import java.nio.channels.FileChannel
 object RecordingSnapshotter {
 
     private val sourcePathToOffset = mutableMapOf<String, Long>()
+    private val sourcePathToSnapshot = mutableMapOf<String, File>()
     
     private const val REFERENCE_FILE_ASSET_PATH = "untrunc/ok.m4a"
     private const val REFERENCE_FILE_NAME = "ok.m4a"
@@ -89,25 +91,38 @@ object RecordingSnapshotter {
             }
         }
 
-        val baseName = "${source.nameWithoutExtension}_${System.currentTimeMillis()}_${System.nanoTime()}_snapshot"
-        val snapshot = File(workDir, "$baseName.src")
+        val snapshot = getOrCreateSnapshotFile(source, workDir)
 
         Log.i("REC-TEST", "[snapshotAndFinalize] 시작")
         Log.i("REC-TEST", "[snapshotAndFinalize] 원본: ${source.absolutePath}")
         Log.i("REC-TEST", "[snapshotAndFinalize] 스냅샷: ${snapshot.absolutePath}")
         Log.i("REC-TEST", "[snapshotAndFinalize] 작업 디렉토리: ${workDir.absolutePath}")
 
-        // 파일 복사 실행
-        try {
-            safeDeltaCopy(source, snapshot)
-            Log.i("REC-TEST", "[snapshotAndFinalize] safeDeltaCopy 완료")
-        } catch (e: Exception) {
-            Log.e("REC-TEST", "[snapshotAndFinalize] safeDeltaCopy 실패", e)
-            throw IllegalStateException("스냅샷 생성 실패: ${e.message}", e)
+        // 스냅샷 파일이 이미 존재하고 유효한지 확인
+        val snapshotExists = snapshot.exists() && snapshot.isFile && snapshot.length() > 0L
+        Log.i("REC-TEST", "[snapshotAndFinalize] 기존 스냅샷 확인: exists=${snapshot.exists()}, isFile=${snapshot.isFile}, length=${snapshot.length()}, 유효=${snapshotExists}")
+
+        // 스냅샷 파일이 없거나 깨진 경우에만 원본에서 복사 시도
+        if (!snapshotExists) {
+            Log.i("REC-TEST", "[snapshotAndFinalize] 스냅샷 파일이 없거나 유효하지 않음, 원본에서 복사 시도...")
+            try {
+                safeDeltaCopy(source, snapshot)
+                Log.i("REC-TEST", "[snapshotAndFinalize] safeDeltaCopy 완료")
+            } catch (e: Exception) {
+                Log.w("REC-TEST", "[snapshotAndFinalize] safeDeltaCopy 실패 (원본 파일 읽기 권한 문제일 수 있음)", e)
+                // 원본 파일 읽기 실패해도 기존 스냅샷 파일이 있으면 사용 시도
+                if (!snapshot.exists() || snapshot.length() == 0L) {
+                    throw IllegalStateException("스냅샷 파일이 없고 원본에서 복사도 실패했습니다: ${e.message}", e)
+                } else {
+                    Log.w("REC-TEST", "[snapshotAndFinalize] 기존 스냅샷 파일 사용 (원본 복사 실패했지만 스냅샷 존재)")
+                }
+            }
+        } else {
+            Log.i("REC-TEST", "[snapshotAndFinalize] 기존 스냅샷 파일 사용 (원본 파일 읽지 않음)")
         }
 
-        // 스냅샷 파일이 제대로 생성되었는지 확인
-        Log.i("REC-TEST", "[snapshotAndFinalize] 스냅샷 확인: exists=${snapshot.exists()}, isFile=${snapshot.isFile}, length=${snapshot.length()}")
+        // 스냅샷 파일이 제대로 존재하는지 최종 확인
+        Log.i("REC-TEST", "[snapshotAndFinalize] 스냅샷 최종 확인: exists=${snapshot.exists()}, isFile=${snapshot.isFile}, length=${snapshot.length()}")
         if (!snapshot.exists() || !snapshot.isFile) {
             throw IllegalStateException("스냅샷 파일이 생성되지 않았습니다: ${snapshot.absolutePath}")
         }
@@ -161,21 +176,31 @@ object RecordingSnapshotter {
                     Log.i("REC-TEST", "[snapshotAndFinalize]   - 존재: ${snapshot.exists()}")
                     Log.i("REC-TEST", "[snapshotAndFinalize]   - 읽기 가능: ${snapshot.canRead()}")
                     
-                    Log.i("REC-TEST", "[snapshotAndFinalize] repairWithUntrunc 호출...")
-                    val repaired = RecordingFinalizer.repairWithUntrunc(
+                    // 전략 1: FFmpeg remux 시도 (간단하고 빠름, 레퍼런스 파일 불필요)
+                    Log.i("REC-TEST", "[snapshotAndFinalize] repairWithFFmpegRemux 호출...")
+                    var repaired = RecordingFinalizer.repairWithFFmpegRemux(
                         brokenFile = snapshot,
-                        referenceFile = referenceFile,
                         outDir = outDir
                     )
                     
+                    // 전략 2: FFmpeg remux 실패 시 untrunc 시도 (레퍼런스 파일 필요)
+                    if (repaired == null && referenceFile.exists()) {
+                        Log.i("REC-TEST", "[snapshotAndFinalize] FFmpeg remux 실패, untrunc 시도...")
+                        repaired = RecordingFinalizer.repairWithUntrunc(
+                            brokenFile = snapshot,
+                            referenceFile = referenceFile,
+                            outDir = outDir
+                        )
+                    }
+                    
                     if (repaired != null) {
-                        Log.i("REC-TEST", "[snapshotAndFinalize] repairWithUntrunc 반환값 확인:")
+                        Log.i("REC-TEST", "[snapshotAndFinalize] 복구 반환값 확인:")
                         Log.i("REC-TEST", "[snapshotAndFinalize]   - 파일: ${repaired.absolutePath}")
                         Log.i("REC-TEST", "[snapshotAndFinalize]   - 존재: ${repaired.exists()}")
                         Log.i("REC-TEST", "[snapshotAndFinalize]   - 크기: ${repaired.length()} bytes")
                         
                         if (repaired.exists() && repaired.length() > 0) {
-                            Log.i("REC-TEST", "[snapshotAndFinalize] ✅ untrunc 복구 성공: ${repaired.absolutePath}, size=${repaired.length()} bytes")
+                            Log.i("REC-TEST", "[snapshotAndFinalize] ✅ 복구 성공: ${repaired.absolutePath}, size=${repaired.length()} bytes")
                             
                             // 복구된 파일 검증
                             Log.i("REC-TEST", "[snapshotAndFinalize] 복구된 파일 검증 시작...")
@@ -203,12 +228,12 @@ object RecordingSnapshotter {
                                 validationException.printStackTrace()
                             }
                         } else {
-                            Log.w("REC-TEST", "[snapshotAndFinalize] ⚠️ untrunc 복구 결과 파일이 유효하지 않음:")
+                            Log.w("REC-TEST", "[snapshotAndFinalize] ⚠️ 복구 결과 파일이 유효하지 않음:")
                             Log.w("REC-TEST", "[snapshotAndFinalize]   - exists: ${repaired.exists()}")
                             Log.w("REC-TEST", "[snapshotAndFinalize]   - size: ${repaired.length()} bytes")
                         }
                     } else {
-                        Log.w("REC-TEST", "[snapshotAndFinalize] ⚠️ repairWithUntrunc이 null 반환")
+                        Log.w("REC-TEST", "[snapshotAndFinalize] ⚠️ 모든 복구 방법 실패 (FFmpeg remux + untrunc)")
                     }
                 } else {
                     Log.w("REC-TEST", "[snapshotAndFinalize] ⚠️ 레퍼런스 파일을 찾을 수 없음")
@@ -237,6 +262,289 @@ object RecordingSnapshotter {
         
         Log.i("REC-TEST", "[snapshotAndFinalize] 완료 파일: ${finalized.absolutePath}, length=${finalized.length()}")
         return finalized
+    }
+
+    /**
+     * 스냅샷 파일만 생성하고 복구 시도 (untrunc 사용)
+     * @param source 원본 파일
+     * @param workDir 작업 디렉토리 (스냅샷 저장 위치)
+     * @param outDir 출력 디렉토리 (복사할 위치, null이면 workDir에 저장)
+     * @param context Context (레퍼런스 파일 찾기용, null이면 복구 시도 안 함)
+     * @return 생성된 스냅샷 파일 (복구 시도 후 결과)
+     */
+    fun snapshotOnly(
+        source: File,
+        workDir: File,
+        outDir: File? = null,
+        context: Context? = null,
+        attemptRepair: Boolean = true
+    ): File {
+        require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
+        if (!workDir.exists()) {
+            if (!workDir.mkdirs()) {
+                throw IllegalStateException("작업 디렉토리를 생성할 수 없습니다: ${workDir.absolutePath}")
+            }
+        }
+
+        val snapshot = getOrCreateSnapshotFile(source, workDir)
+
+        Log.i("REC-TEST", "[snapshotOnly] 시작")
+        Log.i("REC-TEST", "[snapshotOnly] 원본: ${source.absolutePath}")
+        Log.i("REC-TEST", "[snapshotOnly] 스냅샷: ${snapshot.absolutePath}")
+
+        // 스냅샷 파일이 이미 존재하고 유효한지 확인
+        val snapshotExists = snapshot.exists() && snapshot.isFile && snapshot.length() > 0L
+        Log.i("REC-TEST", "[snapshotOnly] 기존 스냅샷 확인: exists=${snapshot.exists()}, isFile=${snapshot.isFile}, length=${snapshot.length()}, 유효=${snapshotExists}")
+
+        // 스냅샷 파일이 없거나 깨진 경우에만 원본에서 복사 시도
+        if (!snapshotExists) {
+            Log.i("REC-TEST", "[snapshotOnly] 스냅샷 파일이 없거나 유효하지 않음, 원본에서 복사 시도...")
+            try {
+                safeDeltaCopy(source, snapshot)
+                Log.i("REC-TEST", "[snapshotOnly] safeDeltaCopy 완료")
+            } catch (e: Exception) {
+                Log.w("REC-TEST", "[snapshotOnly] safeDeltaCopy 실패", e)
+                if (!snapshot.exists() || snapshot.length() == 0L) {
+                    throw IllegalStateException("스냅샷 파일이 없고 원본에서 복사도 실패했습니다: ${e.message}", e)
+                }
+            }
+        } else {
+            Log.i("REC-TEST", "[snapshotOnly] 기존 스냅샷 파일 사용")
+        }
+
+        // 스냅샷 파일이 제대로 존재하는지 최종 확인
+        if (!snapshot.exists() || !snapshot.isFile) {
+            throw IllegalStateException("스냅샷 파일이 생성되지 않았습니다: ${snapshot.absolutePath}")
+        }
+        if (snapshot.length() == 0L) {
+            throw IllegalStateException("스냅샷 파일이 비어있습니다: ${snapshot.absolutePath}")
+        }
+
+        // outDir이 지정된 경우 스냅샷을 복사 (원본 파일 확장자 유지)
+        val resultFile = if (outDir != null) {
+            if (!outDir.exists()) {
+                if (!outDir.mkdirs()) {
+                    throw IllegalStateException("출력 디렉토리를 생성할 수 없습니다: ${outDir.absolutePath}")
+                }
+            }
+            
+            // 원본 파일의 확장자를 유지 (예: .m4a)
+            val originalExtension = source.extension.ifBlank { "m4a" }
+            val baseName = source.nameWithoutExtension
+            val copiedFile = File(outDir, "${baseName}_snapshot.${originalExtension}")
+            
+            Log.i("REC-TEST", "[snapshotOnly] 스냅샷 복사: ${snapshot.absolutePath} -> ${copiedFile.absolutePath}")
+            
+            snapshot.inputStream().use { input ->
+                copiedFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            
+            Log.i("REC-TEST", "[snapshotOnly] 스냅샷 복사 완료: ${copiedFile.absolutePath}, 크기: ${copiedFile.length()} bytes")
+            copiedFile
+        } else {
+            // outDir이 없으면 원본 확장자로 이름 변경하여 반환
+            val originalExtension = source.extension.ifBlank { "m4a" }
+            val baseName = source.nameWithoutExtension
+            val renamedFile = File(snapshot.parent, "${baseName}_snapshot.${originalExtension}")
+            
+            if (snapshot.renameTo(renamedFile)) {
+                Log.i("REC-TEST", "[snapshotOnly] 스냅샷 파일명 변경: ${snapshot.name} -> ${renamedFile.name}")
+                renamedFile
+            } else {
+                // 이름 변경 실패 시 원본 파일 확장자로 복사
+                snapshot.inputStream().use { input ->
+                    renamedFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                Log.i("REC-TEST", "[snapshotOnly] 스냅샷 복사 (이름 변경 실패): ${renamedFile.absolutePath}")
+                renamedFile
+            }
+        }
+
+        Log.i("REC-TEST", "[snapshotOnly] 스냅샷 저장 완료: ${resultFile.absolutePath}, length=${resultFile.length()} bytes")
+        
+        // 복구 시도 (context가 제공되고 attemptRepair가 true인 경우)
+        Log.i("REC-TEST", "[snapshotOnly] 복구 조건 확인:")
+        Log.i("REC-TEST", "[snapshotOnly]   - attemptRepair: $attemptRepair")
+        Log.i("REC-TEST", "[snapshotOnly]   - context: ${if (context != null) "제공됨" else "null"}")
+        Log.i("REC-TEST", "[snapshotOnly]   - resultFile.exists(): ${resultFile.exists()}")
+        Log.i("REC-TEST", "[snapshotOnly]   - resultFile.length(): ${resultFile.length()} bytes")
+        
+        if (attemptRepair && context != null && resultFile.exists() && resultFile.length() > 0) {
+            Log.i("REC-TEST", "[snapshotOnly] === 복구 시도 시작 ===")
+            
+            try {
+                val repairedDir = outDir ?: workDir
+                var repaired: File? = null
+                
+                // 전략 1: untrunc 복구 시도 (메인 전략, 레퍼런스 파일 필요)
+                Log.i("REC-TEST", "[snapshotOnly] ===== 전략 1: untrunc 복구 시도 (메인) =====")
+                
+                // untrunc 라이브러리 로드 상태 확인
+                val isUntruncAvailable = UntruncContext.isLibraryAvailable()
+                Log.i("REC-TEST", "[snapshotOnly] untrunc 라이브러리 로드 상태: $isUntruncAvailable")
+                
+                if (!isUntruncAvailable) {
+                    Log.w("REC-TEST", "[snapshotOnly] ⚠️ untrunc 라이브러리가 로드되지 않음 - untrunc 복구 불가능")
+                    Log.w("REC-TEST", "[snapshotOnly] FFmpeg remux로 fallback 시도")
+                } else {
+                    Log.i("REC-TEST", "[snapshotOnly] ✅ untrunc 라이브러리 로드됨")
+                    
+                    // 레퍼런스 파일 찾기
+                    Log.i("REC-TEST", "[snapshotOnly] 레퍼런스 파일 검색 시작...")
+                    Log.i("REC-TEST", "[snapshotOnly]   - context.filesDir: ${context.filesDir.absolutePath}")
+                    Log.i("REC-TEST", "[snapshotOnly]   - source.parentFile: ${source.parentFile?.absolutePath}")
+                    Log.i("REC-TEST", "[snapshotOnly]   - resultFile: ${resultFile.absolutePath}")
+                    
+                    val referenceFile = findReferenceFile(context, source.parentFile, resultFile)
+                    
+                    if (referenceFile != null && referenceFile.exists()) {
+                        Log.i("REC-TEST", "[snapshotOnly] ✅ 레퍼런스 파일 발견:")
+                        Log.i("REC-TEST", "[snapshotOnly]   - 경로: ${referenceFile.absolutePath}")
+                        Log.i("REC-TEST", "[snapshotOnly]   - 크기: ${referenceFile.length()} bytes")
+                        Log.i("REC-TEST", "[snapshotOnly]   - 읽기 가능: ${referenceFile.canRead()}")
+                        
+                        Log.i("REC-TEST", "[snapshotOnly] untrunc 복구 시작...")
+                        Log.i("REC-TEST", "[snapshotOnly]   - 레퍼런스: ${referenceFile.absolutePath}")
+                        Log.i("REC-TEST", "[snapshotOnly]   - 깨진 파일: ${resultFile.absolutePath}")
+                        Log.i("REC-TEST", "[snapshotOnly]   - 출력 디렉토리: ${repairedDir.absolutePath}")
+                        
+                        try {
+                            repaired = RecordingFinalizer.repairWithUntrunc(
+                                brokenFile = resultFile,
+                                referenceFile = referenceFile,
+                                outDir = repairedDir
+                            )
+                            
+                            Log.i("REC-TEST", "[snapshotOnly] untrunc 복구 호출 완료, 반환값: ${if (repaired != null) repaired.absolutePath else "null"}")
+                            
+                            if (repaired != null && repaired.exists() && repaired.length() > 0) {
+                                Log.i("REC-TEST", "[snapshotOnly] ✅ untrunc 복구 성공: ${repaired.absolutePath}, size=${repaired.length()} bytes")
+                                
+                                // 복구된 파일 검증
+                                try {
+                                    val mmr = android.media.MediaMetadataRetriever()
+                                    mmr.setDataSource(repaired.absolutePath)
+                                    val duration = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                                    val mimeType = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                                    mmr.release()
+                                    
+                                    Log.i("REC-TEST", "[snapshotOnly] untrunc 복구된 파일 검증:")
+                                    Log.i("REC-TEST", "[snapshotOnly]   - duration: ${duration}ms (${duration / 1000.0}초)")
+                                    Log.i("REC-TEST", "[snapshotOnly]   - mimeType: $mimeType")
+                                    
+                                    if (duration > 0) {
+                                        Log.i("REC-TEST", "[snapshotOnly] ✅ untrunc 검증 성공 - duration > 0, 복구된 파일 반환")
+                                        Log.i("REC-TEST", "[snapshotOnly] 복구된 파일명: ${repaired.name}")
+                                        return repaired
+                                    } else {
+                                        Log.w("REC-TEST", "[snapshotOnly] ⚠️ untrunc 복구된 파일의 duration이 0 - FFmpeg remux로 fallback")
+                                        repaired = null // duration이 0이면 실패로 간주
+                                    }
+                                } catch (e: Exception) {
+                                    Log.e("REC-TEST", "[snapshotOnly] ❌ untrunc 복구된 파일 검증 실패 - FFmpeg remux로 fallback", e)
+                                    repaired = null // 검증 실패 시 null로 설정하여 fallback 시도
+                                }
+                            } else {
+                                Log.w("REC-TEST", "[snapshotOnly] ⚠️ untrunc 복구 실패 또는 결과 파일이 유효하지 않음")
+                                Log.w("REC-TEST", "[snapshotOnly]   - repaired == null: ${repaired == null}")
+                                if (repaired != null) {
+                                    Log.w("REC-TEST", "[snapshotOnly]   - repaired.exists(): ${repaired.exists()}")
+                                    Log.w("REC-TEST", "[snapshotOnly]   - repaired.length(): ${repaired.length()} bytes")
+                                }
+                                Log.w("REC-TEST", "[snapshotOnly] FFmpeg remux로 fallback")
+                            }
+                        } catch (e: Exception) {
+                            Log.e("REC-TEST", "[snapshotOnly] ❌ untrunc 복구 중 예외 발생 - FFmpeg remux로 fallback", e)
+                            e.printStackTrace()
+                            repaired = null
+                        }
+                    } else {
+                        Log.w("REC-TEST", "[snapshotOnly] ⚠️ 레퍼런스 파일을 찾을 수 없음")
+                        Log.w("REC-TEST", "[snapshotOnly]   - referenceFile == null: ${referenceFile == null}")
+                        if (referenceFile != null) {
+                            Log.w("REC-TEST", "[snapshotOnly]   - referenceFile.exists(): ${referenceFile.exists()}")
+                        }
+                        Log.w("REC-TEST", "[snapshotOnly] FFmpeg remux로 fallback")
+                    }
+                }
+                
+                Log.i("REC-TEST", "[snapshotOnly] ===== 전략 1 (untrunc) 종료, repaired: ${if (repaired != null) repaired.absolutePath else "null"} =====")
+                
+                // 전략 2: untrunc 실패 시 FFmpeg remux 시도 (fallback)
+                if (repaired == null) {
+                    Log.i("REC-TEST", "[snapshotOnly] 전략 2: FFmpeg remux 시도 (fallback)...")
+                    repaired = RecordingFinalizer.repairWithFFmpegRemux(
+                        brokenFile = resultFile,
+                        outDir = repairedDir
+                    )
+                    
+                    if (repaired != null && repaired.exists() && repaired.length() > 0) {
+                        Log.i("REC-TEST", "[snapshotOnly] ✅ FFmpeg remux 성공: ${repaired.absolutePath}, size=${repaired.length()} bytes")
+                        
+                        // 복구된 파일 검증 (재생 가능 여부 확인)
+                        try {
+                            val mmr = android.media.MediaMetadataRetriever()
+                            mmr.setDataSource(repaired.absolutePath)
+                            val duration = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                            val mimeType = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                            mmr.release()
+                            
+                            Log.i("REC-TEST", "[snapshotOnly] FFmpeg remux 결과 검증:")
+                            Log.i("REC-TEST", "[snapshotOnly]   - duration: ${duration}ms (${duration / 1000.0}초)")
+                            Log.i("REC-TEST", "[snapshotOnly]   - mimeType: $mimeType")
+                            
+                            if (duration > 0) {
+                                Log.i("REC-TEST", "[snapshotOnly] ✅ FFmpeg remux 검증 성공 - duration > 0, 복구된 파일 반환")
+                                Log.i("REC-TEST", "[snapshotOnly] 복구된 파일명: ${repaired.name}")
+                                return repaired
+                            } else {
+                                Log.w("REC-TEST", "[snapshotOnly] ⚠️ FFmpeg remux 결과 파일의 duration이 0 - 재생 불가능할 수 있음")
+                                Log.w("REC-TEST", "[snapshotOnly] 파일이 생성되었지만 moov atom이 없거나 불완전할 수 있습니다")
+                                repaired = null // duration이 0이면 실패로 간주
+                            }
+                        } catch (e: Exception) {
+                            Log.e("REC-TEST", "[snapshotOnly] ❌ FFmpeg remux 결과 파일 검증 실패", e)
+                            Log.e("REC-TEST", "[snapshotOnly] 파일이 생성되었지만 재생 불가능할 수 있습니다")
+                            repaired = null
+                        }
+                    } else {
+                        Log.w("REC-TEST", "[snapshotOnly] ⚠️ FFmpeg remux가 null을 반환했거나 파일이 유효하지 않음")
+                    }
+                }
+                
+                // 모든 복구 시도 실패
+                if (repaired == null) {
+                    Log.e("REC-TEST", "[snapshotOnly] ❌ 모든 복구 방법 실패 (untrunc + FFmpeg remux)")
+                    Log.e("REC-TEST", "[snapshotOnly] 복구되지 않은 스냅샷 파일 반환: ${resultFile.absolutePath}")
+                }
+            } catch (e: Exception) {
+                Log.e("REC-TEST", "[snapshotOnly] ❌ 복구 시도 중 예외 발생", e)
+                e.printStackTrace()
+            } finally {
+                Log.i("REC-TEST", "[snapshotOnly] === 복구 시도 종료 ===")
+            }
+        } else {
+            if (!attemptRepair) {
+                Log.i("REC-TEST", "[snapshotOnly] 복구 시도 비활성화됨 (attemptRepair=false) - 스냅샷만 생성")
+            } else if (context == null) {
+                Log.i("REC-TEST", "[snapshotOnly] Context가 제공되지 않아 복구 시도 안 함 (깨진 형태로 저장)")
+            }
+        }
+        
+        // 최종 반환 메시지 (복구 성공 시에는 이미 return되었으므로, 여기까지 왔다면 복구 실패)
+        if (!attemptRepair) {
+            Log.i("REC-TEST", "[snapshotOnly] 최종 반환: ${resultFile.absolutePath} (복구 시도 안 함 - 스냅샷만 생성)")
+        } else if (context == null) {
+            Log.i("REC-TEST", "[snapshotOnly] 최종 반환: ${resultFile.absolutePath} (복구 시도 안 함 - Context 없음)")
+        } else {
+            Log.w("REC-TEST", "[snapshotOnly] 최종 반환: ${resultFile.absolutePath} (복구 실패 - 깨진 형태로 반환)")
+            Log.w("REC-TEST", "[snapshotOnly] ⚠️ 모든 복구 방법 실패 (FFmpeg remux + untrunc 모두 실패)")
+        }
+        return resultFile
     }
 
     /**
@@ -277,7 +585,7 @@ object RecordingSnapshotter {
      */
     private fun safeDeltaCopy(source: File, snapshot: File) {
         val key = source.absolutePath
-        val last = sourcePathToOffset[key] ?: 0L
+        var last = sourcePathToOffset[key] ?: 0L
 
         Log.i("REC-TEST", "[safeDeltaCopy] 시작")
         Log.i("REC-TEST", "[safeDeltaCopy] 원본 경로: ${source.absolutePath}")
@@ -290,10 +598,9 @@ object RecordingSnapshotter {
             throw IllegalStateException("원본 파일이 존재하지 않습니다: ${source.absolutePath}")
         }
 
-        Log.i("REC-TEST", "[safeDeltaCopy] 원본 읽기 가능 확인: ${source.canRead()}")
-        if (!source.canRead()) {
-            throw IllegalStateException("원본 파일을 읽을 수 없습니다 (권한 문제): ${source.absolutePath}")
-        }
+        // Android 10+ Scoped Storage: canRead()가 false를 반환하지만 실제로는 읽을 수 있는 경우가 많음
+        // canRead() 체크를 제거하고 직접 읽기 시도 (예외 발생 시 처리)
+        Log.i("REC-TEST", "[safeDeltaCopy] 원본 읽기 가능 확인: ${source.canRead()} (Android 10+에서는 false일 수 있지만 실제로는 읽을 수 있음)")
 
         Log.i("REC-TEST", "[safeDeltaCopy] 원본이 파일인지 확인: ${source.isFile}")
         if (!source.isFile) {
@@ -311,6 +618,12 @@ object RecordingSnapshotter {
                 return
             }
             Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷이 없으므로 처음부터 복사 진행")
+        }
+
+        if (last > 0L && !snapshot.exists()) {
+            Log.w("REC-TEST", "[safeDeltaCopy] 기존 스냅샷이 사라져 오프셋을 0으로 초기화합니다 (was=$last)")
+            last = 0L
+            sourcePathToOffset[key] = 0L
         }
 
         val parentDir = snapshot.parentFile
@@ -350,23 +663,45 @@ object RecordingSnapshotter {
             // 소스에서 델타만 이어붙임
             Log.i("REC-TEST", "[safeDeltaCopy] 원본 파일에서 데이터 읽기 시작 (offset: $last, length: ${srcLen - last})")
             try {
-                RandomAccessFile(source, "r").channel.use { inCh ->
+                // Android 10+ Scoped Storage: FileInputStream 사용 (RandomAccessFile보다 권한 문제가 덜 발생)
+                FileInputStream(source).use { input ->
                     RandomAccessFile(tmp, "rw").channel.use { out ->
+                        // 오프셋만큼 건너뛰기
+                        if (last > 0) {
+                            val skipped = input.skip(last)
+                            if (skipped < last) {
+                                throw IllegalStateException("파일 오프셋 건너뛰기 실패: $skipped / $last bytes")
+                            }
+                            Log.i("REC-TEST", "[safeDeltaCopy] 오프셋 건너뛰기 완료: $skipped bytes")
+                        }
+                        
+                        // 출력 위치를 파일 끝으로 설정
                         out.position(out.size())
-                        val transferred = inCh.transferTo(last, srcLen - last, out)
-                        Log.i("REC-TEST", "[safeDeltaCopy] 전송 완료: $transferred bytes / 필요: ${srcLen - last} bytes")
-                        if (transferred < srcLen - last) {
-                            throw IllegalStateException("파일 복사가 완료되지 않았습니다. 전송됨: $transferred / 필요: ${srcLen - last}")
+                        
+                        // 나머지 데이터 복사
+                        val buffer = ByteArray(8192)
+                        var totalRead = 0L
+                        var bytesRead = 0
+                        while (totalRead < srcLen - last) {
+                            bytesRead = input.read(buffer)
+                            if (bytesRead == -1) break
+                            out.write(java.nio.ByteBuffer.wrap(buffer, 0, bytesRead))
+                            totalRead += bytesRead
+                        }
+                        
+                        Log.i("REC-TEST", "[safeDeltaCopy] 전송 완료: $totalRead bytes / 필요: ${srcLen - last} bytes")
+                        if (totalRead < srcLen - last) {
+                            throw IllegalStateException("파일 복사가 완료되지 않았습니다. 전송됨: $totalRead / 필요: ${srcLen - last}")
                         }
                     }
                 }
                 Log.i("REC-TEST", "[safeDeltaCopy] 데이터 읽기 완료")
             } catch (e: java.io.FileNotFoundException) {
-                throw IllegalStateException("원본 파일을 열 수 없습니다 (권한 문제일 수 있음): ${source.absolutePath}", e)
+                throw IllegalStateException("원본 파일을 열 수 없습니다 (권한 문제 또는 파일이 사용 중): ${source.absolutePath}", e)
             } catch (e: java.nio.file.AccessDeniedException) {
-                throw IllegalStateException("원본 파일 접근이 거부되었습니다 (권한 문제): ${source.absolutePath}", e)
-            } catch (e: java.lang.SecurityException) {
-                throw IllegalStateException("원본 파일 접근 보안 예외: ${source.absolutePath}", e)
+                throw IllegalStateException("원본 파일에 접근할 수 없습니다 (권한 문제): ${source.absolutePath}", e)
+            } catch (e: SecurityException) {
+                throw IllegalStateException("원본 파일에 접근할 수 없습니다 (보안 예외): ${source.absolutePath}", e)
             }
 
             // 원자적 교체
@@ -397,6 +732,32 @@ object RecordingSnapshotter {
             // 예외를 다시 throw하여 호출측에서 처리
             throw IllegalStateException("파일 복사 실패: ${e.message}", e)
         }
+    }
+
+    private fun getOrCreateSnapshotFile(source: File, workDir: File): File {
+        val key = source.absolutePath
+        val existing = sourcePathToSnapshot[key]
+        if (existing != null && existing.parentFile == workDir) {
+            return existing
+        }
+
+        val safeBaseName = sanitizeFileName(
+            source.nameWithoutExtension.ifBlank { "call_recording" }
+        )
+        val hashSuffix = run {
+            val hash = source.absolutePath.hashCode()
+            val positive = if (hash == Int.MIN_VALUE) 0 else abs(hash)
+            positive.toString(16)
+        }
+        val snapshot = File(workDir, "${safeBaseName}_${hashSuffix}_snapshot.src")
+        sourcePathToSnapshot[key] = snapshot
+        return snapshot
+    }
+
+    private fun sanitizeFileName(input: String): String {
+        // Replace characters that can cause issues with filesystem operations.
+        val cleaned = input.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        return if (cleaned.isBlank()) "call_recording" else cleaned
     }
 
     private fun transferAll(from: FileChannel, to: FileChannel) {

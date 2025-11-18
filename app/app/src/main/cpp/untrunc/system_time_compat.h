@@ -1,0 +1,11 @@
+#ifndef UNTRUNC_SYSTEM_TIME_COMPAT_H
+#define UNTRUNC_SYSTEM_TIME_COMPAT_H
+
+#ifndef UNTRUNC_SYS_TIME_H
+#error "UNTRUNC_SYS_TIME_H is not defined"
+#endif
+
+#include UNTRUNC_SYS_TIME_H
+
+#endif // UNTRUNC_SYSTEM_TIME_COMPAT_H
+

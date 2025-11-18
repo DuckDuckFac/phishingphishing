@@ -22,10 +22,7 @@
 #ifndef AVCODEC_WAVPACK_H
 #define AVCODEC_WAVPACK_H
 
-#include <limits.h>
-#include <stdint.h>
-#include "libavutil/attributes.h"
-#include "libavutil/intmath.h"
+#include "libavutil/common.h"
 
 #define MAX_TERMS      16
 #define MAX_TERM        8
@@ -57,7 +54,6 @@
 #define WV_FLT_ZERO_SENT  0x08
 #define WV_FLT_ZERO_SIGN  0x10
 
-#define WV_MAX_CHANNELS   (1 << 12)
 #define WV_MAX_SAMPLES    150000
 
 enum WP_ID_Flags {

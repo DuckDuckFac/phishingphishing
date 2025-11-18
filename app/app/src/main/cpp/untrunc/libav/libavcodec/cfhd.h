@@ -23,8 +23,12 @@
 
 #include <stdint.h>
 
+#include "libavutil/avassert.h"
+
 #include "avcodec.h"
 #include "bytestream.h"
+#include "get_bits.h"
+#include "vlc.h"
 #include "cfhddsp.h"
 
 enum CFHDParam {
@@ -97,7 +101,7 @@ enum CFHDParam {
 
 typedef struct CFHD_RL_VLC_ELEM {
     int16_t level;
-    int8_t len8;
+    int8_t len;
     uint16_t run;
 } CFHD_RL_VLC_ELEM;
 
@@ -139,9 +143,14 @@ typedef struct CFHDContext {
     AVCodecContext *avctx;
 
     CFHD_RL_VLC_ELEM table_9_rl_vlc[2088];
+    VLC vlc_9;
+
     CFHD_RL_VLC_ELEM table_18_rl_vlc[4572];
+    VLC vlc_18;
 
     int lut[2][256];
+
+    GetBitContext gb;
 
     int planes;
     int frame_type;

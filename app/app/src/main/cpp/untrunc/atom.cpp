@@ -24,6 +24,8 @@
 #include "log.h"
 
 #include <map>
+#include "system_time_compat.h"
+#include <ctime>
 #include <iostream>
 
 #include <cstring>      //for: memcpy()

@@ -155,7 +155,7 @@ class SttRepositoryTest {
             out.write("fmt ".toByteArray())
             out.writeInt32LE(16) // chunk size
             out.writeInt16LE(1) // audio format (PCM)
-            out.writeInt16LE(numChannels)
+            out.writeInt16LE(numChannels.toShort())
             out.writeInt32LE(sampleRate)
             out.writeInt32LE(sampleRate * numChannels * (bitsPerSample / 8)) // byte rate
             out.writeInt16LE((numChannels * (bitsPerSample / 8)).toShort()) // block align

@@ -193,8 +193,13 @@ class CallMonitoringService : Service() {
                     }
 
                     try {
-                        Log.d(TAG, "스냅샷 생성 시도 시작... (통화 시작 후 ${(System.currentTimeMillis() - callStartTimestamp) / 1000}초 경과)")
-                        val snapshotResult = callRecordingManager.createLiveSnapshot(recordingFile)
+                        val elapsedSeconds = (System.currentTimeMillis() - callStartTimestamp) / 1000
+                        val shouldAttemptRepair = elapsedSeconds >= REPAIR_DELAY_MS / 1000
+                        
+                        Log.d(TAG, "스냅샷 생성 시도 시작... (통화 시작 후 ${elapsedSeconds}초 경과, 복구 시도: $shouldAttemptRepair)")
+                        
+                        // 통화 시작 후 20초 경과 후에만 복구 시도, 그 전에는 스냅샷만 생성
+                        val snapshotResult = callRecordingManager.createLiveSnapshot(recordingFile, attemptRepair = shouldAttemptRepair)
                         if (snapshotResult != null && snapshotResult.file != null) {
                             if (snapshotResult.isValid) {
                                 Log.i(TAG, "✅ 스냅샷 생성 성공: ${snapshotResult.file.absolutePath}, size=${snapshotResult.file.length()} bytes, duration=${snapshotResult.durationMs}ms")
@@ -360,8 +365,12 @@ class CallMonitoringService : Service() {
 
     companion object {
         private const val TAG = "CallMonitoringService"
-        private const val SNAPSHOT_INTERVAL_MS = 28_000L
-        private const val MIN_SNAPSHOT_BYTES = 64 * 1024 // 64KB 이상일 때부터 스냅샷 수행
+        private const val SNAPSHOT_INTERVAL_MS = 20_000L // 20초 단위로 스냅샷 복구 시도
+        private const val REPAIR_DELAY_MS = 20_000L // 통화 시작 후 20초 경과 후에만 복구 시도
+        // moov atom이 생성되려면 약 500KB~800KB 이상 필요
+        // 전화 시작 직후에는 moov atom이 없어서 FFmpeg remux가 실패하므로,
+        // 파일이 충분히 커진 후에만 스냅샷 시도
+        private const val MIN_SNAPSHOT_BYTES = 600 * 1024 // 600KB 이상일 때부터 스냅샷 수행 (moov atom 생성 대기)
         private const val ENABLE_REALTIME_ANALYSIS = false
     }
 }

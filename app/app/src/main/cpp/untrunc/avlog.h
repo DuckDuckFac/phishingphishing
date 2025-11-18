@@ -44,6 +44,7 @@ extern "C" {
 #undef restrict
 }
 
+
 namespace {
 
 
