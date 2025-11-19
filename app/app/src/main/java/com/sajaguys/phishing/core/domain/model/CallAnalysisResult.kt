@@ -6,6 +6,9 @@ package com.sajaguys.phishing.core.domain.model
  */
 data class CallAnalysisResult(
     val callId: String,
+    val phoneNumber: String = "",
+    val callDate: String = "",
+    val callTime: String = "",
     val timestamp: Long,
     val transcriptionText: String,
     val isPhishing: Boolean,
@@ -19,6 +22,9 @@ data class CallAnalysisResult(
     companion object {
         fun initial(callId: String) = CallAnalysisResult(
             callId = callId,
+            phoneNumber = "",
+            callDate = "",
+            callTime = "",
             timestamp = System.currentTimeMillis(),
             transcriptionText = "",
             isPhishing = false,

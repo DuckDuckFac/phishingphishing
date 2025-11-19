@@ -19,6 +19,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.isActive
 import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -61,6 +66,7 @@ class CallAnalyzer @Inject constructor(
     private var snapshotCount = 0
     private var shouldStop = false
     private var onResultCallback: ((Result<CallAnalysisResult>) -> Unit)? = null
+    private var currentCallMetadata: CallMetadata? = null
     
     // 스냅샷 파일 경로
     private var snapshotFile: File? = null
@@ -110,6 +116,7 @@ class CallAnalyzer @Inject constructor(
         this.snapshotCount = 0
         this.shouldStop = false
         this.onResultCallback = onResult
+        this.currentCallMetadata = extractCallMetadata(sourceFile)
         
         // 스냅샷 디렉토리 초기화
         if (workDir.exists()) {
@@ -252,7 +259,21 @@ class CallAnalyzer @Inject constructor(
             
             // 3. 결과 처리 및 다음 스냅샷 전송
             result.onSuccess { analysisResult ->
-                val resultWithCount = analysisResult.copy(snapshotCount = snapshotCount)
+                val metadata = currentCallMetadata
+                val resultWithCount = analysisResult.copy(
+                    snapshotCount = snapshotCount,
+                    phoneNumber = metadata?.formattedPhoneNumber
+                        ?.takeIf { it.isNotBlank() }
+                        ?: analysisResult.phoneNumber.takeIf { it.isNotBlank() }
+                        ?: metadata?.rawPhoneNumber
+                        ?: analysisResult.phoneNumber,
+                    callDate = metadata?.dateLabel
+                        ?.takeIf { it.isNotBlank() }
+                        ?: analysisResult.callDate,
+                    callTime = metadata?.timeLabel
+                        ?.takeIf { it.isNotBlank() }
+                        ?: analysisResult.callTime
+                )
                 
                 // 📊 상세 로그 출력
                 Log.i(TAG, "╔════════════════════════════════════════════════════════════════")
@@ -389,6 +410,7 @@ class CallAnalyzer @Inject constructor(
         currentCallId = null
         sourceFile = null
         snapshotCount = 0
+        currentCallMetadata = null
         onResultCallback = null
         snapshotFile = null
         
@@ -407,3 +429,58 @@ class CallAnalyzer @Inject constructor(
     }
 }
 
+
+private data class CallMetadata(
+    val rawPhoneNumber: String,
+    val formattedPhoneNumber: String,
+    val rawDate: String,
+    val rawTime: String,
+    val dateLabel: String,
+    val timeLabel: String
+)
+
+private fun extractCallMetadata(file: File): CallMetadata? {
+    val baseName = file.nameWithoutExtension
+    val regex = Regex("(\\d{11})_(\\d{6})_(\\d{6})")
+    val match = regex.find(baseName) ?: return null
+    
+    val rawNumber = match.groupValues[1]
+    val rawDate = match.groupValues[2]
+    val rawTime = match.groupValues[3]
+    
+    return CallMetadata(
+        rawPhoneNumber = rawNumber,
+        formattedPhoneNumber = formatPhoneNumber(rawNumber),
+        rawDate = rawDate,
+        rawTime = rawTime,
+        dateLabel = formatDate(rawDate),
+        timeLabel = formatTime(rawTime)
+    )
+}
+
+private fun formatPhoneNumber(raw: String): String {
+    if (raw.length != 11) return raw
+    return "${raw.substring(0, 3)}-${raw.substring(3, 7)}-${raw.substring(7)}"
+}
+
+private fun formatDate(raw: String): String {
+    return try {
+        val inputFormatter = DateTimeFormatter.ofPattern("yyMMdd", Locale.getDefault())
+        val outputFormatter = DateTimeFormatter.ofPattern("yyyy.MM.dd", Locale.getDefault())
+        val date = LocalDate.parse(raw, inputFormatter)
+        date.format(outputFormatter)
+    } catch (e: DateTimeParseException) {
+        raw
+    }
+}
+
+private fun formatTime(raw: String): String {
+    return try {
+        val inputFormatter = DateTimeFormatter.ofPattern("HHmmss", Locale.getDefault())
+        val outputFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.getDefault())
+        val time = LocalTime.parse(raw, inputFormatter)
+        time.format(outputFormatter)
+    } catch (e: DateTimeParseException) {
+        raw
+    }
+}
