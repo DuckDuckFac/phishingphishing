@@ -95,10 +95,11 @@
             </intent-filter>
         </service>
         
-        <!-- 통화 모니터링 서비스: 실시간 STT + 피싱 감지 -->
+        <!-- 통화 모니터링 서비스: 실시간 STT + 피싱 감지 (포그라운드 서비스) -->
         <service
             android:name=".feature.call.CallMonitoringService"
-            android:exported="false" />
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         
         <!-- 오버레이 서비스: 통화 중 화면 위 오버레이 표시 -->
         <service

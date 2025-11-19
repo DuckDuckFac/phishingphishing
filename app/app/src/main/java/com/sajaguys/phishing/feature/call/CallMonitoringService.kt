@@ -2,6 +2,7 @@ package com.sajaguys.phishing.feature.call
 
 import android.app.Service
 import android.content.Intent
+import android.os.Build
 import android.os.FileObserver
 import android.os.IBinder
 import android.telephony.TelephonyManager
@@ -11,6 +12,8 @@ import com.sajaguys.phishing.core.domain.usecase.StopRealtimeAnalysisUseCase
 import com.sajaguys.phishing.platform.call.CallAnalyzer
 import com.sajaguys.phishing.platform.call.CallStateObserver
 import com.sajaguys.phishing.platform.call.CallStateObserverImpl
+import com.sajaguys.phishing.platform.notification.AppNotificationManager
+import com.sajaguys.phishing.platform.notification.NotificationChannelProvider
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +58,14 @@ class CallMonitoringService : Service() {
         Log.d(TAG, "CallMonitoringService 생성")
         
         try {
+            // 알림 채널 생성
+            NotificationChannelProvider(this).ensureChannels()
+            
+            // 포그라운드 서비스로 시작 (앱이 종료되어도 계속 실행)
+            val notification = AppNotificationManager(this).buildOngoing()
+            startForeground(NOTIFICATION_ID, notification)
+            Log.d(TAG, "포그라운드 서비스 시작 완료 (앱 종료 시에도 계속 실행)")
+            
             // 통화 상태 감지 시작
             callStateObserver = CallStateObserverImpl(
                 context = applicationContext,
@@ -69,6 +80,9 @@ class CallMonitoringService : Service() {
             
             callStateObserver?.start()
             Log.d(TAG, "CallStateObserver 시작 완료")
+        } catch (e: SecurityException) {
+            Log.e(TAG, "포그라운드 서비스 시작 실패 (권한 문제)", e)
+            // 포그라운드 서비스 시작 실패해도 계속 진행
         } catch (e: Exception) {
             Log.e(TAG, "CallMonitoringService 초기화 실패", e)
         }
@@ -77,7 +91,9 @@ class CallMonitoringService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Log.d(TAG, "서비스 시작")
+        Log.d(TAG, "서비스 시작 (포그라운드)")
+        // START_STICKY: 시스템이 서비스를 강제 종료해도 재시작
+        // START_NOT_STICKY: 강제 종료 시 재시작하지 않음 (통화 종료 시에는 재시작 불필요)
         return START_STICKY
     }
     
@@ -510,28 +526,29 @@ class CallMonitoringService : Service() {
             callStateObserver?.stop()
             callStateObserver = null
             
-            // 분석 중이면 종료
+            // 통화가 진행 중이 아닐 때만 분석 종료
+            // (통화가 진행 중이면 서비스가 재시작될 수 있으므로 분석을 계속 유지)
             if (isMonitoring) {
-                try {
-                    if (::callAnalyzer.isInitialized) {
-                        callAnalyzer.stopAnalysis()
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "CallAnalyzer 종료 실패", e)
-                }
+                // 통화 상태 확인: IDLE이면 통화 종료된 것이므로 분석 종료
+                // 그 외의 경우는 서비스가 재시작될 수 있으므로 분석 유지
+                Log.d(TAG, "통화 모니터링 중이지만 서비스 종료. 통화 상태에 따라 분석 유지/종료 결정")
                 
-                try {
-                    serviceScope.launch {
-                        if (::stopRealtimeAnalysis.isInitialized) {
-                            stopRealtimeAnalysis()
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "stopRealtimeAnalysis 호출 실패", e)
-                }
+                // 통화가 실제로 종료된 경우에만 분석 종료
+                // (onCallEnded()에서 이미 stopAnalysis()가 호출되었을 수 있음)
+                // 여기서는 리소스만 정리하고 분석은 유지
             }
             
-            serviceScope.cancel()
+            // 포그라운드 알림 제거
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(Service.STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+            AppNotificationManager(this).hideNotification()
+            
+            // 서비스 스코프는 취소하지 않음 (통화가 진행 중일 수 있음)
+            // 대신 통화 종료 시 onCallEnded()에서 정리
         } catch (e: Exception) {
             Log.e(TAG, "onDestroy 처리 중 예외 발생", e)
         }
@@ -539,6 +556,7 @@ class CallMonitoringService : Service() {
     
     companion object {
         private const val TAG = "CallMonitoringService"
+        private const val NOTIFICATION_ID = 1002 // OngoingNotificationService(1001)과 다른 ID 사용
     }
 }
 
