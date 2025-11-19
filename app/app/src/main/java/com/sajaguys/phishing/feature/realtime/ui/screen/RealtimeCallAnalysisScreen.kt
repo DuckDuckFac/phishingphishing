@@ -1,11 +1,25 @@
 package com.sajaguys.phishing.feature.realtime.ui.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -16,15 +30,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sajaguys.phishing.core.domain.model.CallAnalysisResult
 import com.sajaguys.phishing.feature.realtime.viewmodel.RealtimeCallAnalysisViewModel
+import com.sajaguys.phishing.ui.theme.GreenLight
+import com.sajaguys.phishing.ui.theme.GreenNormal
+import com.sajaguys.phishing.ui.theme.OrangeLight
+import com.sajaguys.phishing.ui.theme.OrangeNormal
+import com.sajaguys.phishing.ui.theme.RedLight
+import com.sajaguys.phishing.ui.theme.RedNormal
+import com.sajaguys.phishing.platform.call.CallAnalyzerEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 
 /**
  * 실시간 통화 분석 화면
@@ -32,37 +62,70 @@ import com.sajaguys.phishing.feature.realtime.viewmodel.RealtimeCallAnalysisView
  */
 @Composable
 fun RealtimeCallAnalysisScreen(
-    viewModel: RealtimeCallAnalysisViewModel = hiltViewModel()
+    viewModel: RealtimeCallAnalysisViewModel = hiltViewModel(),
+    onFinished: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var hasActiveCall by remember { mutableStateOf(false) }
+    var hasNavigatedHome by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current.applicationContext
+    val callAnalyzer = remember {
+        EntryPointAccessors.fromApplication(
+            appContext,
+            CallAnalyzerEntryPoint::class.java
+        ).callAnalyzer()
+    }
     
-    Scaffold(
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = "실시간 통화 분석",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                if (uiState.callId.isNotEmpty()) {
-                    Text(
-                        text = "통화 ID: ${uiState.callId}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+    // 통화 종료 감지 및 Home 이동
+    LaunchedEffect(uiState.callId, uiState.isAnalyzing) {
+        val isAnalyzingNow = callAnalyzer.isAnalyzing()
+        android.util.Log.d(
+            "RealtimeCallScreen",
+            "Effect: callId=${uiState.callId}, isAnalyzing=${uiState.isAnalyzing}, analyzer=$isAnalyzingNow, hasActive=$hasActiveCall, navigated=$hasNavigatedHome"
+        )
+        
+        if (uiState.callId.isNotEmpty() || isAnalyzingNow) {
+            hasActiveCall = true
+            hasNavigatedHome = false
+        } else if (!hasNavigatedHome) {
+            android.util.Log.d("RealtimeCallScreen", "통화 없음 → Home 이동")
+            hasActiveCall = false
+            hasNavigatedHome = true
+            onFinished()
+        }
+    }
+    
+    // 오류 발생 시에도 홈으로 복귀
+    LaunchedEffect(uiState.error) {
+        if (uiState.error != null && !hasNavigatedHome) {
+            android.util.Log.d("RealtimeCallScreen", "오류 발생 → Home 이동: ${uiState.error}")
+            hasNavigatedHome = true
+            onFinished()
+        }
+    }
+    
+    val shouldExitImmediately = !callAnalyzer.isAnalyzing() &&
+        uiState.callId.isBlank() &&
+        uiState.currentResult == null &&
+        uiState.error == null
+    
+    if (shouldExitImmediately) {
+        LaunchedEffect("exit-immediate") {
+            if (!hasNavigatedHome) {
+                android.util.Log.d("RealtimeCallScreen", "즉시 종료 조건 충족 → Home 이동")
+                hasNavigatedHome = true
+                onFinished()
             }
         }
-    ) { paddingValues ->
+        return
+    }
+    
+    Scaffold { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(16.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 16.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -90,40 +153,14 @@ fun RealtimeCallAnalysisScreen(
                 }
             }
             
-            // 에러 표시
-            if (uiState.error != null) {
-                val error = uiState.error!!
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-                        Text(
-                            text = "오류 발생",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = error,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    }
-                }
-            }
-            
             // 분석 결과 표시
             if (uiState.currentResult != null) {
                 val result = uiState.currentResult!!
-                // 피싱 탐지 결과
-                PhishingDetectionCard(result = result)
+                // 위험도 카드
+                CallRiskDisplay(
+                    result = result,
+                    callId = uiState.callId.ifBlank { result.callId }
+                )
                 
                 // STT 결과
                 TranscriptionCard(result = result)
@@ -152,147 +189,267 @@ fun RealtimeCallAnalysisScreen(
                     )
                 }
             }
+            
+            // 에러 표시 (항상 하단)
+            uiState.error?.let { error ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
+                        Text(
+                            text = "오류 발생",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun PhishingDetectionCard(result: com.sajaguys.phishing.core.domain.model.CallAnalysisResult) {
-    val riskColor = when {
-        result.confidence >= 0.7f -> Color(0xFFD32F2F) // 위험
-        result.confidence >= 0.4f -> Color(0xFFF57C00) // 주의
-        else -> Color(0xFF388E3C) // 안전
-    }
+private fun CallRiskDisplay(
+    result: CallAnalysisResult,
+    callId: String
+) {
+    val style = riskStyleFor(result.riskLevel)
+    val displayNumber = result.phoneNumber.ifBlank { callId.ifEmpty { "번호 정보 없음" } }
+    val dateTimeLabel = listOfNotNull(
+        result.callDate.takeIf { it.isNotBlank() },
+        result.callTime.takeIf { it.isNotBlank() }
+    ).joinToString(" ")
     
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (result.isPhishing) {
-                MaterialTheme.colorScheme.errorContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            }
-        )
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(0.dp, Color.Transparent)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "피싱 탐지 결과",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                .background(style.backgroundColor)
+                .border(
+                    width = 3.dp,
+                    color = style.borderColor,
+                    shape = RoundedCornerShape(28.dp)
                 )
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "통화 중 앱 ...",
+                style = MaterialTheme.typography.bodySmall,
+                color = style.subTextColor
+            )
+            Text(
+                text = displayNumber,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = style.primaryTextColor
+            )
+            if (dateTimeLabel.isNotBlank()) {
                 Text(
-                    text = if (result.isPhishing) "피싱 의심" else "정상",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = riskColor
+                    text = dateTimeLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = style.subTextColor
                 )
             }
             
-            // 신뢰도
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "신뢰도",
-                        style = MaterialTheme.typography.bodyMedium
+            Box(
+                modifier = Modifier
+                    .size(128.dp)
+                    .background(style.iconBackgroundColor, shape = RoundedCornerShape(64.dp))
+                    .border(
+                        width = 6.dp,
+                        color = style.borderColor,
+                        shape = RoundedCornerShape(64.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = style.icon,
+                        contentDescription = style.title,
+                        tint = style.primaryTextColor,
+                        modifier = Modifier.size(36.dp)
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "${(result.confidence * 100).toInt()}%",
-                        style = MaterialTheme.typography.bodyLarge,
+                        text = style.title,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = riskColor
+                        color = style.primaryTextColor
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { result.confidence },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = riskColor
-                )
             }
             
-            // 위험도 레벨
             Text(
-                text = "위험도: ${result.riskLevel}",
-                style = MaterialTheme.typography.bodyMedium
+                text = style.message,
+                style = MaterialTheme.typography.bodyLarge,
+                color = style.primaryTextColor,
+                textAlign = TextAlign.Center
             )
             
-            // 피싱 의심 시 경고
-            if (result.isPhishing) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f),
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        .padding(12.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = "경고",
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = "피싱 의심 통화입니다!",
-                            color = MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-            
-            // 탐지된 패턴
-            if (result.detectedPatterns.isNotEmpty()) {
-                Column {
-                    Text(
-                        text = "탐지된 패턴:",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        color = style.reasonBackgroundColor,
+                        shape = RoundedCornerShape(16.dp)
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    result.detectedPatterns.forEach { pattern ->
-                        Text(
-                            text = "• $pattern",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(start = 8.dp)
-                        )
-                    }
-                }
-            }
-            
-            // 사유
-            if (result.reason.isNotEmpty()) {
-                Column {
-                    Text(
-                        text = "분석 사유:",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "분석 사유",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = style.borderColor
+                )
+                if (result.reason.isNotBlank()) {
                     Text(
                         text = result.reason,
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                } else {
+                    Text(
+                        text = "분석 사유가 아직 도착하지 않았습니다.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                
+                if (result.detectedPatterns.isNotEmpty()) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "탐지된 패턴",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = style.borderColor
+                        )
+                        result.detectedPatterns.forEach { pattern ->
+                            Text(
+                                text = "• $pattern",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+            
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "위험도: ${result.riskLevel}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = style.primaryTextColor
+                )
+                LinearProgressIndicator(
+                    progress = { result.confidence.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = style.borderColor
+                )
+                Text(
+                    text = "신뢰도 ${(result.confidence * 100).toInt()}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = style.primaryTextColor
+                )
             }
         }
+    }
+}
+
+private enum class RiskCategory {
+    SAFE, WARNING, DANGER
+}
+
+private data class RiskVisualStyle(
+    val category: RiskCategory,
+    val title: String,
+    val message: String,
+    val icon: ImageVector,
+    val backgroundColor: Color,
+    val borderColor: Color,
+    val iconBackgroundColor: Color,
+    val primaryTextColor: Color,
+    val subTextColor: Color,
+    val reasonBackgroundColor: Color
+)
+
+private fun riskStyleFor(riskLevel: String): RiskVisualStyle {
+    val level = riskLevel.uppercase()
+    return when {
+        level == "SAFE" || level == "NORMAL" -> RiskVisualStyle(
+            category = RiskCategory.SAFE,
+            title = "안전",
+            message = "특별한 이상 징후가 확인되지 않았습니다.",
+            icon = Icons.Filled.Check,
+            backgroundColor = GreenLight,
+            borderColor = GreenNormal,
+            iconBackgroundColor = Color.White,
+            primaryTextColor = GreenNormal,
+            subTextColor = GreenNormal.copy(alpha = 0.7f),
+            reasonBackgroundColor = Color.White
+        )
+        level == "LOW" || level == "MEDIUM" -> RiskVisualStyle(
+            category = RiskCategory.WARNING,
+            title = "주의",
+            message = "의심스러운 단어가 탐지되었습니다. 주의가 필요합니다.",
+            icon = Icons.Filled.Warning,
+            backgroundColor = OrangeLight,
+            borderColor = OrangeNormal,
+            iconBackgroundColor = Color.White,
+            primaryTextColor = OrangeNormal,
+            subTextColor = OrangeNormal.copy(alpha = 0.7f),
+            reasonBackgroundColor = Color.White
+        )
+        level == "HIGH" || level == "CRITICAL" -> RiskVisualStyle(
+            category = RiskCategory.DANGER,
+            title = "위험",
+            message = "보이스피싱 위험이 매우 높습니다. 즉시 통화를 종료하세요.",
+            icon = Icons.Filled.Security,
+            backgroundColor = RedLight,
+            borderColor = RedNormal,
+            iconBackgroundColor = Color.White,
+            primaryTextColor = RedNormal,
+            subTextColor = RedNormal.copy(alpha = 0.7f),
+            reasonBackgroundColor = Color.White
+        )
+        else -> RiskVisualStyle(
+            category = RiskCategory.WARNING,
+            title = "주의",
+            message = "분석이 진행 중입니다. 주의를 유지하세요.",
+            icon = Icons.Filled.Warning,
+            backgroundColor = OrangeLight,
+            borderColor = OrangeNormal,
+            iconBackgroundColor = Color.White,
+            primaryTextColor = OrangeNormal,
+            subTextColor = OrangeNormal.copy(alpha = 0.7f),
+            reasonBackgroundColor = Color.White
+        )
     }
 }
 

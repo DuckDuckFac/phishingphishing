@@ -2,8 +2,10 @@ package com.sajaguys.phishing.platform.call
 
 import android.content.Context
 import android.util.Log
+import com.sajaguys.phishing.core.data.mapper.toEntity
 import com.sajaguys.phishing.core.domain.model.CallAnalysisResult
 import com.sajaguys.phishing.core.domain.repository.CallAnalysisRepository
+import com.sajaguys.phishing.core.domain.repository.CallRecordRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.isActive
 import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,10 +39,12 @@ import javax.inject.Singleton
  * 3. 서버로부터 분석 결과(STT + 피싱 탐지) 수신
  * 4. 통화가 끝날 때까지 계속 전송 (위험도와 무관)
  * 5. 전화 종료 시 스냅샷 파일 삭제
+ * 6. 통화 종료 시 최종 분석 결과를 데이터베이스에 저장
  */
 @Singleton
 class CallAnalyzer @Inject constructor(
     private val callAnalysisRepository: CallAnalysisRepository,
+    private val callRecordRepository: CallRecordRepository,
     @ApplicationContext private val context: Context
 ) {
     // 코루틴 예외 핸들러 추가
@@ -61,6 +70,7 @@ class CallAnalyzer @Inject constructor(
     private var snapshotCount = 0
     private var shouldStop = false
     private var onResultCallback: ((Result<CallAnalysisResult>) -> Unit)? = null
+    private var currentCallMetadata: CallMetadata? = null
     
     // 스냅샷 파일 경로
     private var snapshotFile: File? = null
@@ -70,6 +80,9 @@ class CallAnalyzer @Inject constructor(
     // ViewModel과 공유할 결과 StateFlow
     private val _analysisResult = MutableStateFlow<Result<CallAnalysisResult>?>(null)
     val analysisResult: StateFlow<Result<CallAnalysisResult>?> = _analysisResult.asStateFlow()
+    
+    // 마지막 분석 결과 저장 (통화 종료 시 DB에 저장)
+    private var lastAnalysisResult: CallAnalysisResult? = null
     
     companion object {
         private const val TAG = "CallAnalyzer"
@@ -110,6 +123,7 @@ class CallAnalyzer @Inject constructor(
         this.snapshotCount = 0
         this.shouldStop = false
         this.onResultCallback = onResult
+        this.currentCallMetadata = extractCallMetadata(sourceFile)
         
         // 스냅샷 디렉토리 초기화
         if (workDir.exists()) {
@@ -252,7 +266,21 @@ class CallAnalyzer @Inject constructor(
             
             // 3. 결과 처리 및 다음 스냅샷 전송
             result.onSuccess { analysisResult ->
-                val resultWithCount = analysisResult.copy(snapshotCount = snapshotCount)
+                val metadata = currentCallMetadata
+                val resultWithCount = analysisResult.copy(
+                    snapshotCount = snapshotCount,
+                    phoneNumber = metadata?.formattedPhoneNumber
+                        ?.takeIf { it.isNotBlank() }
+                        ?: analysisResult.phoneNumber.takeIf { it.isNotBlank() }
+                        ?: metadata?.rawPhoneNumber
+                        ?: analysisResult.phoneNumber,
+                    callDate = metadata?.dateLabel
+                        ?.takeIf { it.isNotBlank() }
+                        ?: analysisResult.callDate,
+                    callTime = metadata?.timeLabel
+                        ?.takeIf { it.isNotBlank() }
+                        ?: analysisResult.callTime
+                )
                 
                 // 📊 상세 로그 출력
                 Log.i(TAG, "╔════════════════════════════════════════════════════════════════")
@@ -267,6 +295,13 @@ class CallAnalyzer @Inject constructor(
                 Log.i(TAG, "║ 🔍 탐지된 패턴: ${resultWithCount.detectedPatterns.joinToString(", ")}")
                 Log.i(TAG, "║ 🔧 파일 복구: ${if (resultWithCount.repaired) "✅ 복구됨" else "❌ 원본 사용"}")
                 Log.i(TAG, "╚════════════════════════════════════════════════════════════════")
+                
+                // 마지막 분석 결과 저장 (통화 종료 시 DB에 저장)
+                lastAnalysisResult = resultWithCount
+                Log.i(TAG, "📝 lastAnalysisResult 업데이트 완료")
+                Log.i(TAG, "   └─ 전화번호: ${resultWithCount.phoneNumber}")
+                Log.i(TAG, "   └─ 날짜: ${resultWithCount.callDate}")
+                Log.i(TAG, "   └─ 시간: ${resultWithCount.callTime}")
                 
                 // StateFlow 업데이트 (ViewModel에서 observe 가능)
                 _analysisResult.value = Result.success(resultWithCount)
@@ -354,11 +389,46 @@ class CallAnalyzer @Inject constructor(
         Log.i(TAG, "╠═══════════════════════════════════════════════════════════════════")
         Log.i(TAG, "║ 📞 통화 ID: $currentCallId")
         Log.i(TAG, "║ 📊 총 스냅샷 수: $snapshotCount")
+        Log.i(TAG, "║ 📊 마지막 분석 결과: ${if (lastAnalysisResult != null) "있음" else "없음"}")
         Log.i(TAG, "╚═══════════════════════════════════════════════════════════════════")
         
         shouldStop = true
         analysisJob?.cancel()
         analysisJob = null
+        
+        // 마지막 분석 결과를 데이터베이스에 저장 (동기적으로 처리)
+        val resultToSave = lastAnalysisResult
+        if (resultToSave != null) {
+            Log.i(TAG, "💾 통화 기록을 데이터베이스에 저장 시작...")
+            Log.i(TAG, "   └─ 전화번호: ${resultToSave.phoneNumber}")
+            Log.i(TAG, "   └─ 날짜: ${resultToSave.callDate}")
+            Log.i(TAG, "   └─ 시간: ${resultToSave.callTime}")
+            Log.i(TAG, "   └─ STT 길이: ${resultToSave.transcriptionText.length}자")
+            
+            analyzerScope.launch {
+                try {
+                    val entity = resultToSave.toEntity()
+                    Log.i(TAG, "   └─ Entity 생성 완료")
+                    
+                    val recordId = callRecordRepository.insertCallRecord(entity)
+                    
+                    Log.i(TAG, "✅ 통화 기록 저장 완료 (ID: $recordId)")
+                    Log.i(TAG, "   └─ 전화번호: ${resultToSave.phoneNumber}")
+                    Log.i(TAG, "   └─ 날짜: ${resultToSave.callDate}")
+                    Log.i(TAG, "   └─ 시간: ${resultToSave.callTime}")
+                    Log.i(TAG, "   └─ 피싱 여부: ${if (resultToSave.isPhishing) "⛔ 피싱 의심" else "✅ 안전"}")
+                    Log.i(TAG, "   └─ STT 텍스트 길이: ${resultToSave.transcriptionText.length}자")
+                } catch (e: Exception) {
+                    Log.e(TAG, "❌ 통화 기록 저장 실패", e)
+                    Log.e(TAG, "   └─ 예외 타입: ${e.javaClass.simpleName}")
+                    Log.e(TAG, "   └─ 예외 메시지: ${e.message}")
+                    e.printStackTrace()
+                }
+            }
+        } else {
+            Log.w(TAG, "⚠️ 저장할 분석 결과가 없습니다 (lastAnalysisResult == null)")
+            Log.w(TAG, "   └─ 서버에서 분석 결과를 받지 못했거나 통화가 너무 짧았을 수 있습니다")
+        }
         
         // 스냅샷 파일 삭제
         try {
@@ -386,16 +456,19 @@ class CallAnalyzer @Inject constructor(
             Log.e(TAG, "❌ 스냅샷 파일 삭제 실패", e)
         }
         
+        // StateFlow 초기화하여 UI가 callId 없음을 감지하도록 함
+        _analysisResult.value = null
+        
         currentCallId = null
         sourceFile = null
         snapshotCount = 0
+        currentCallMetadata = null
         onResultCallback = null
         snapshotFile = null
+        // lastAnalysisResult는 나중에 초기화 (DB 저장이 완료될 때까지 유지)
+        // lastAnalysisResult = null
         
-        // StateFlow 초기화
-        _analysisResult.value = null
-        
-        Log.i(TAG, "✅ 통화 분석 종료 완료")
+        Log.i(TAG, "✅ 통화 분석 종료 완료 (DB 저장은 비동기로 진행 중)")
         Log.i(TAG, "")
     }
     
@@ -407,3 +480,58 @@ class CallAnalyzer @Inject constructor(
     }
 }
 
+
+private data class CallMetadata(
+    val rawPhoneNumber: String,
+    val formattedPhoneNumber: String,
+    val rawDate: String,
+    val rawTime: String,
+    val dateLabel: String,
+    val timeLabel: String
+)
+
+private fun extractCallMetadata(file: File): CallMetadata? {
+    val baseName = file.nameWithoutExtension
+    val regex = Regex("(\\d{11})_(\\d{6})_(\\d{6})")
+    val match = regex.find(baseName) ?: return null
+    
+    val rawNumber = match.groupValues[1]
+    val rawDate = match.groupValues[2]
+    val rawTime = match.groupValues[3]
+    
+    return CallMetadata(
+        rawPhoneNumber = rawNumber,
+        formattedPhoneNumber = formatPhoneNumber(rawNumber),
+        rawDate = rawDate,
+        rawTime = rawTime,
+        dateLabel = formatDate(rawDate),
+        timeLabel = formatTime(rawTime)
+    )
+}
+
+private fun formatPhoneNumber(raw: String): String {
+    if (raw.length != 11) return raw
+    return "${raw.substring(0, 3)}-${raw.substring(3, 7)}-${raw.substring(7)}"
+}
+
+private fun formatDate(raw: String): String {
+    return try {
+        val inputFormatter = DateTimeFormatter.ofPattern("yyMMdd", Locale.getDefault())
+        val outputFormatter = DateTimeFormatter.ofPattern("yyyy.MM.dd", Locale.getDefault())
+        val date = LocalDate.parse(raw, inputFormatter)
+        date.format(outputFormatter)
+    } catch (e: DateTimeParseException) {
+        raw
+    }
+}
+
+private fun formatTime(raw: String): String {
+    return try {
+        val inputFormatter = DateTimeFormatter.ofPattern("HHmmss", Locale.getDefault())
+        val outputFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.getDefault())
+        val time = LocalTime.parse(raw, inputFormatter)
+        time.format(outputFormatter)
+    } catch (e: DateTimeParseException) {
+        raw
+    }
+}

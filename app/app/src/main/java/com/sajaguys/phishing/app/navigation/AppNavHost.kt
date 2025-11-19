@@ -3,10 +3,14 @@ package com.sajaguys.phishing.app.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import dagger.hilt.android.EntryPointAccessors
 import com.sajaguys.phishing.core.session.SessionManager
 import com.sajaguys.phishing.core.session.SessionState
 import com.sajaguys.phishing.core.session.rememberSessionState
@@ -20,7 +24,6 @@ import com.sajaguys.phishing.feature.home.ui.screen.HomeScreen
 import com.sajaguys.phishing.feature.phishingtypes.ui.screen.PhishingTypesRoute
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingDetectionScreen
 import com.sajaguys.phishing.feature.phishing.ui.screen.PhishingRoute
-import androidx.hilt.navigation.compose.hiltViewModel
 import com.sajaguys.phishing.feature.settings.ui.screen.SettingsRoute
 import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationChatRoute
 import com.sajaguys.phishing.feature.simulation.ui.screen.SimulationReportRoute
@@ -29,22 +32,40 @@ import com.sajaguys.phishing.feature.stt.ui.screen.SttScreen
 import com.sajaguys.phishing.feature.test.TestRealtimeRoute
 import com.sajaguys.phishing.feature.test.WearTestScreen
 import com.sajaguys.phishing.feature.realtime.ui.screen.RealtimeCallAnalysisScreen
+import com.sajaguys.phishing.platform.call.CallAnalyzerEntryPoint
 
 /**
  * 앱의 네비게이션을 관리하는 NavHost
  * @param initialRoute 초기 네비게이션 경로 (Intent에서 전달받은 경우)
  */
 @Composable
-fun AppNavHost(initialRoute: String? = null) {
+fun AppNavHost(
+    initialRoute: String? = null
+) {
     val navController = rememberNavController()
     val session = rememberSessionState()
+    val appContext = LocalContext.current.applicationContext
+    val callAnalyzer = remember {
+        EntryPointAccessors.fromApplication(
+            appContext,
+            CallAnalyzerEntryPoint::class.java
+        ).callAnalyzer()
+    }
     
     // Intent로 전달받은 route가 있으면 해당 화면으로 이동
     LaunchedEffect(initialRoute) {
         initialRoute?.let { route ->
-            navController.navigate(route) {
-                // 백스택을 모두 제거하고 해당 화면으로 이동
-                popUpTo(0) { inclusive = true }
+            // realtime-call-analysis로 진입 시, 통화 중이 아니면 home으로 리다이렉트
+            if (route == "realtime-call-analysis" && !callAnalyzer.isAnalyzing()) {
+                android.util.Log.d("AppNavHost", "통화 중이 아님 - Home으로 리다이렉트")
+                navController.navigate("home") {
+                    popUpTo(0) { inclusive = true }
+                }
+            } else {
+                navController.navigate(route) {
+                    // 백스택을 모두 제거하고 해당 화면으로 이동
+                    popUpTo(0) { inclusive = true }
+                }
             }
         }
     }
@@ -128,7 +149,14 @@ fun AppNavHost(initialRoute: String? = null) {
         }
         
         composable("realtime-call-analysis") {
-            RealtimeCallAnalysisScreen()
+            RealtimeCallAnalysisScreen(
+                onFinished = {
+                    navController.navigate("home") {
+                        popUpTo("realtime-call-analysis") { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            )
         }
         
         composable("wear-test") {
@@ -296,4 +324,5 @@ fun AppNavHost(initialRoute: String? = null) {
         }
     }
 }
+
 
