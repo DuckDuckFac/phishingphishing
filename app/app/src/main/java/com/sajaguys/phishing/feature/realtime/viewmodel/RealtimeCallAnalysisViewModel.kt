@@ -34,6 +34,10 @@ class RealtimeCallAnalysisViewModel @Inject constructor(
             .onEach { result ->
                 if (result != null) {
                     updateAnalysisResult(result)
+                } else {
+                    // 통화 종료 시 callId를 초기화하여 UI가 Home으로 이동하게 함
+                    android.util.Log.i("RealtimeCallAnalysisVM", "🛑 분석 종료 감지 - UI 초기화")
+                    _uiState.value = RealtimeCallAnalysisUiState.initial()
                 }
             }
             .launchIn(viewModelScope)

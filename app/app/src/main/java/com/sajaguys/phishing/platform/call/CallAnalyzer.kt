@@ -407,15 +407,15 @@ class CallAnalyzer @Inject constructor(
             Log.e(TAG, "❌ 스냅샷 파일 삭제 실패", e)
         }
         
+        // StateFlow 초기화하여 UI가 callId 없음을 감지하도록 함
+        _analysisResult.value = null
+        
         currentCallId = null
         sourceFile = null
         snapshotCount = 0
         currentCallMetadata = null
         onResultCallback = null
         snapshotFile = null
-        
-        // StateFlow 초기화
-        _analysisResult.value = null
         
         Log.i(TAG, "✅ 통화 분석 종료 완료")
         Log.i(TAG, "")

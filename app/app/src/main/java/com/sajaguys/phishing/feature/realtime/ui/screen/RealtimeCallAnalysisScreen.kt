@@ -30,7 +30,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sajaguys.phishing.core.domain.model.CallAnalysisResult
@@ -48,6 +53,8 @@ import com.sajaguys.phishing.ui.theme.OrangeLight
 import com.sajaguys.phishing.ui.theme.OrangeNormal
 import com.sajaguys.phishing.ui.theme.RedLight
 import com.sajaguys.phishing.ui.theme.RedNormal
+import com.sajaguys.phishing.platform.call.CallAnalyzerEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 
 /**
  * 실시간 통화 분석 화면
@@ -55,9 +62,63 @@ import com.sajaguys.phishing.ui.theme.RedNormal
  */
 @Composable
 fun RealtimeCallAnalysisScreen(
-    viewModel: RealtimeCallAnalysisViewModel = hiltViewModel()
+    viewModel: RealtimeCallAnalysisViewModel = hiltViewModel(),
+    onFinished: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var hasActiveCall by remember { mutableStateOf(false) }
+    var hasNavigatedHome by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current.applicationContext
+    val callAnalyzer = remember {
+        EntryPointAccessors.fromApplication(
+            appContext,
+            CallAnalyzerEntryPoint::class.java
+        ).callAnalyzer()
+    }
+    
+    // 통화 종료 감지 및 Home 이동
+    LaunchedEffect(uiState.callId, uiState.isAnalyzing) {
+        val isAnalyzingNow = callAnalyzer.isAnalyzing()
+        android.util.Log.d(
+            "RealtimeCallScreen",
+            "Effect: callId=${uiState.callId}, isAnalyzing=${uiState.isAnalyzing}, analyzer=$isAnalyzingNow, hasActive=$hasActiveCall, navigated=$hasNavigatedHome"
+        )
+        
+        if (uiState.callId.isNotEmpty() || isAnalyzingNow) {
+            hasActiveCall = true
+            hasNavigatedHome = false
+        } else if (!hasNavigatedHome) {
+            android.util.Log.d("RealtimeCallScreen", "통화 없음 → Home 이동")
+            hasActiveCall = false
+            hasNavigatedHome = true
+            onFinished()
+        }
+    }
+    
+    // 오류 발생 시에도 홈으로 복귀
+    LaunchedEffect(uiState.error) {
+        if (uiState.error != null && !hasNavigatedHome) {
+            android.util.Log.d("RealtimeCallScreen", "오류 발생 → Home 이동: ${uiState.error}")
+            hasNavigatedHome = true
+            onFinished()
+        }
+    }
+    
+    val shouldExitImmediately = !callAnalyzer.isAnalyzing() &&
+        uiState.callId.isBlank() &&
+        uiState.currentResult == null &&
+        uiState.error == null
+    
+    if (shouldExitImmediately) {
+        LaunchedEffect("exit-immediate") {
+            if (!hasNavigatedHome) {
+                android.util.Log.d("RealtimeCallScreen", "즉시 종료 조건 충족 → Home 이동")
+                hasNavigatedHome = true
+                onFinished()
+            }
+        }
+        return
+    }
     
     Scaffold { paddingValues ->
         Column(
