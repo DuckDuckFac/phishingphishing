@@ -21,7 +21,8 @@ add_link_options($<$<C_COMPILER_ID:Clang>:-fuse-ld=lld>)
 add_link_options(-Wl,--gc-sections -Wl,--build-id=sha1)
 
 # whisper.cpp 경로 (app/src/main/assets/stt/whisper.cpp 사용)
-set(WHISPER_LIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../assets/stt/whisper.cpp")
+# CMAKE_CURRENT_SOURCE_DIR은 app/src/main/cpp로 설정됨
+get_filename_component(WHISPER_LIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../assets/stt/whisper.cpp" ABSOLUTE)
 
 # whisper.cpp가 존재하는지 확인
 if(EXISTS "${WHISPER_LIB_DIR}/include/whisper.h")
