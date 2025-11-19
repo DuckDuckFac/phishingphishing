@@ -3,6 +3,8 @@ package com.sajaguys.phishing.feature.simulation.ui.screen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -198,15 +200,27 @@ fun SimulationConsentContent(
             }
             
             else -> {
-                // 시나리오 목록 표시
-                Column(
+                // 시나리오 목록 표시 (스크롤 가능)
+                // 같은 제목을 가진 항목 중복 제거 (v2 우선, 없으면 v1)
+                val uniqueScenarios = uiState.scenarios
+                    .groupBy { it.title }
+                    .mapValues { (_, scenarios) ->
+                        // 같은 제목을 가진 항목 중 v2가 있으면 v2, 없으면 첫 번째 항목
+                        scenarios.firstOrNull { it.id.contains("_v2") } 
+                            ?: scenarios.firstOrNull { it.id.contains("_v1") }
+                            ?: scenarios.first()
+                    }
+                    .values
+                    .toList()
+                // 활성화된 항목(soon으로 시작하지 않는 것)이 먼저 오도록 정렬
+                val sortedScenarios = uniqueScenarios.sortedBy { it.id.startsWith("soon") }
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp, vertical = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    uiState.scenarios.forEachIndexed { index, scenario ->
+                    items(sortedScenarios) { scenario ->
                         val isSoon = scenario.id.startsWith("soon")
                         SimulationCategoryCard(
                             scenarioId = scenario.id,
