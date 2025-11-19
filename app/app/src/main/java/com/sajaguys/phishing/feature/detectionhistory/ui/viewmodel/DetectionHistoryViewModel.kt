@@ -110,10 +110,11 @@ class DetectionHistoryViewModel @Inject constructor(
                             }
                             
                             // 위험도 레벨 매핑
-                            val riskLevel = when (record.riskLevel.uppercase()) {
-                                "HIGH", "CRITICAL" -> RiskLevel.DANGER
-                                "MEDIUM", "LOW" -> RiskLevel.CAUTION
-                                else -> RiskLevel.CAUTION  // SAFE도 일단 CAUTION으로 표시
+                            val level = record.riskLevel.uppercase()
+                            val riskLevel = when {
+                                level == "HIGH" || level == "CRITICAL" -> RiskLevel.DANGER
+                                level == "MEDIUM" || level == "LOW" -> RiskLevel.CAUTION
+                                else -> RiskLevel.SAFE
                             }
                             
                             DetectionItem(
