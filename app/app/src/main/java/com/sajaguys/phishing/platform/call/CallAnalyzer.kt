@@ -1,0 +1,381 @@
+package com.sajaguys.phishing.platform.call
+
+import android.content.Context
+import android.util.Log
+import com.sajaguys.phishing.core.domain.model.CallAnalysisResult
+import com.sajaguys.phishing.core.domain.repository.CallAnalysisRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.isActive
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 통화 분석기
+ * 실시간으로 스냅샷을 생성하여 서버에 보내고 분석 결과를 받아옴
+ * 
+ * 동작 방식:
+ * 1. 전화 시작 후 15초마다 주기적으로 스냅샷 전송
+ * 2. 서버로부터 분석 결과(STT + 피싱 탐지) 수신
+ * 3. 통화가 끝날 때까지 계속 전송 (위험도와 무관)
+ * 4. 전화 종료 시 스냅샷 파일 삭제
+ */
+@Singleton
+class CallAnalyzer @Inject constructor(
+    private val callAnalysisRepository: CallAnalysisRepository,
+    @ApplicationContext private val context: Context
+) {
+    // 코루틴 예외 핸들러 추가
+    private val exceptionHandler = CoroutineExceptionHandler { context, exception ->
+        Log.e(TAG, "========== 코루틴 예외 발생 ==========")
+        Log.e(TAG, "예외 타입: ${exception.javaClass.simpleName}")
+        Log.e(TAG, "예외 메시지: ${exception.message}")
+        Log.e(TAG, "예외 컨텍스트: $context")
+        exception.printStackTrace()
+        
+        // StateFlow 업데이트
+        _analysisResult.value = Result.failure(exception)
+        
+        // 콜백 호출
+        onResultCallback?.invoke(Result.failure(exception))
+    }
+    
+    private val analyzerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
+    private var analysisJob: Job? = null
+    
+    private var currentCallId: String? = null
+    private var sourceFile: File? = null
+    private var snapshotCount = 0
+    private var shouldStop = false
+    private var onResultCallback: ((Result<CallAnalysisResult>) -> Unit)? = null
+    
+    // 스냅샷 파일 경로
+    private var snapshotFile: File? = null
+    private val workDir = File(context.cacheDir, "snapshot_work")
+    private val outDir = File(context.cacheDir, "snapshot_out")
+    
+    // ViewModel과 공유할 결과 StateFlow
+    private val _analysisResult = MutableStateFlow<Result<CallAnalysisResult>?>(null)
+    val analysisResult: StateFlow<Result<CallAnalysisResult>?> = _analysisResult.asStateFlow()
+    
+    companion object {
+        private const val TAG = "CallAnalyzer"
+        private const val SNAPSHOT_INTERVAL_MS = 15_000L // 스냅샷 전송 주기: 15초
+    }
+    
+    /**
+     * 통화 분석 시작
+     * @param sourceFile 원본 녹음 파일
+     * @param callId 통화 ID
+     * @param onResult 서버 응답 결과를 받을 콜백
+     */
+    fun startAnalysis(
+        sourceFile: File,
+        callId: String,
+        onResult: (Result<CallAnalysisResult>) -> Unit
+    ) {
+        if (currentCallId != null) {
+            Log.w(TAG, "⚠️ 이미 분석 중인 통화가 있습니다: $currentCallId")
+            return
+        }
+        
+        Log.i(TAG, "")
+        Log.i(TAG, "╔═══════════════════════════════════════════════════════════════════")
+        Log.i(TAG, "║ 🎬 통화 분석 시작")
+        Log.i(TAG, "╠═══════════════════════════════════════════════════════════════════")
+        Log.i(TAG, "║ 📞 통화 ID: $callId")
+        Log.i(TAG, "║ 📂 녹음 파일: ${sourceFile.name}")
+        Log.i(TAG, "║ 📊 파일 크기: ${sourceFile.length()} bytes")
+        Log.i(TAG, "║ 📁 파일 경로: ${sourceFile.absolutePath}")
+        Log.i(TAG, "║ ⏰ 전송 주기: 15초마다")
+        Log.i(TAG, "║ 🔄 중단 조건: 통화 종료 시까지 계속")
+        Log.i(TAG, "╚═══════════════════════════════════════════════════════════════════")
+        Log.i(TAG, "")
+        
+        this.currentCallId = callId
+        this.sourceFile = sourceFile
+        this.snapshotCount = 0
+        this.shouldStop = false
+        this.onResultCallback = onResult
+        
+        // 스냅샷 디렉토리 초기화
+        if (workDir.exists()) {
+            workDir.deleteRecursively()
+        }
+        if (outDir.exists()) {
+            outDir.deleteRecursively()
+        }
+        workDir.mkdirs()
+        outDir.mkdirs()
+        
+        Log.i(TAG, "📁 작업 디렉토리 초기화 완료")
+        Log.i(TAG, "   └─ workDir: ${workDir.absolutePath}")
+        Log.i(TAG, "   └─ outDir: ${outDir.absolutePath}")
+        
+        analysisJob = analyzerScope.launch {
+            try {
+                Log.i(TAG, "")
+                Log.i(TAG, "🔄 주기적 스냅샷 전송 루프 시작 (15초 간격)")
+                Log.i(TAG, "")
+                
+                // 15초마다 반복해서 스냅샷 전송
+                while (!shouldStop && currentCallId == callId && coroutineContext.isActive) {
+                    Log.i(TAG, "⏰ 다음 스냅샷 전송까지 대기 중... (15초)")
+                    
+                    val startTime = System.currentTimeMillis()
+                    try {
+                        delay(SNAPSHOT_INTERVAL_MS)
+                        val elapsed = System.currentTimeMillis() - startTime
+                        Log.i(TAG, "✅ 대기 완료 (경과 시간: ${elapsed}ms)")
+                    } catch (e: CancellationException) {
+                        val elapsed = System.currentTimeMillis() - startTime
+                        Log.w(TAG, "⚠️ 대기 중 취소됨 (경과 시간: ${elapsed}ms)")
+                        return@launch
+                    }
+                    
+                    if (shouldStop) {
+                        Log.w(TAG, "⚠️ 분석 중단됨 - shouldStop=true")
+                        break
+                    }
+                    
+                    if (currentCallId != callId) {
+                        Log.w(TAG, "⚠️ 분석 중단됨 - currentCallId 변경됨 (기대: $callId, 실제: $currentCallId)")
+                        break
+                    }
+                    
+                    try {
+                        sendSnapshot(callId)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "❌ sendSnapshot 호출 중 예외 발생", e)
+                        e.printStackTrace()
+                        onResultCallback?.invoke(Result.failure(e))
+                    }
+                }
+                
+                Log.i(TAG, "")
+                Log.i(TAG, "🏁 주기적 스냅샷 전송 루프 종료")
+                Log.i(TAG, "")
+                
+            } catch (e: CancellationException) {
+                Log.w(TAG, "⚠️ 분석 작업 취소됨 (정상 종료일 수 있음)")
+                return@launch
+            } catch (e: Exception) {
+                Log.e(TAG, "❌ 분석 작업 실패", e)
+                e.printStackTrace()
+                onResultCallback?.invoke(Result.failure(e))
+            }
+        }
+    }
+    
+    /**
+     * 스냅샷 생성 및 서버 전송
+     */
+    private suspend fun sendSnapshot(callId: String) {
+        Log.d(TAG, "sendSnapshot 호출됨 - callId=$callId, currentCallId=$currentCallId, shouldStop=$shouldStop")
+        if (shouldStop) {
+            Log.w(TAG, "sendSnapshot: 중단됨 - shouldStop=true")
+            return
+        }
+        if (currentCallId != callId) {
+            Log.w(TAG, "sendSnapshot: 중단됨 - currentCallId 불일치 (기대: $callId, 실제: $currentCallId)")
+            return
+        }
+        
+        val source = sourceFile ?: run {
+            Log.e(TAG, "원본 파일이 없습니다")
+            return
+        }
+        
+        snapshotCount++
+        
+        Log.i(TAG, "")
+        Log.i(TAG, "┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+        Log.i(TAG, "┃ 📸 스냅샷 #$snapshotCount 생성 시작")
+        Log.i(TAG, "┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+        Log.i(TAG, "┃ 📞 통화 ID: $callId")
+        Log.i(TAG, "┃ 📂 원본 파일: ${source.name}")
+        Log.i(TAG, "┃ 📊 원본 크기: ${source.length()} bytes")
+        Log.i(TAG, "┃ 📁 파일 경로: ${source.absolutePath}")
+        Log.i(TAG, "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+        
+        try {
+            // 1. 스냅샷 생성 (M4A 형식)
+            Log.i(TAG, "🔨 스냅샷 파일 생성 중...")
+            val startTime = System.currentTimeMillis()
+            
+            val m4aSnapshot = RecordingSnapshotter.snapshotAndFinalize(
+                source = source,
+                workDir = workDir,
+                outDir = outDir,
+                context = this@CallAnalyzer.context
+            )
+            
+            val elapsedTime = System.currentTimeMillis() - startTime
+            snapshotFile = m4aSnapshot
+            
+            Log.i(TAG, "✅ 스냅샷 생성 완료!")
+            Log.i(TAG, "   └─ 파일명: ${m4aSnapshot.name}")
+            Log.i(TAG, "   └─ 크기: ${m4aSnapshot.length()} bytes")
+            Log.i(TAG, "   └─ 소요 시간: ${elapsedTime}ms")
+            
+            // 2. 서버에 전송
+            Log.i(TAG, "")
+            Log.i(TAG, "🚀 서버로 전송 중...")
+            Log.i(TAG, "   └─ API: /stt/repair-transcribe-detect")
+            Log.i(TAG, "   └─ 파일: ${m4aSnapshot.name} (${m4aSnapshot.length()} bytes)")
+            
+            val uploadStartTime = System.currentTimeMillis()
+            val result = callAnalysisRepository.analyzeSnapshot(
+                snapshotFile = m4aSnapshot,
+                callId = callId
+            )
+            val uploadElapsedTime = System.currentTimeMillis() - uploadStartTime
+            
+            Log.i(TAG, "✅ 서버 전송 완료! (소요 시간: ${uploadElapsedTime}ms)")
+            Log.i(TAG, "")
+            
+            // 3. 결과 처리
+            result.onSuccess { analysisResult ->
+                val resultWithCount = analysisResult.copy(snapshotCount = snapshotCount)
+                
+                // 📊 상세 로그 출력
+                Log.i(TAG, "╔════════════════════════════════════════════════════════════════")
+                Log.i(TAG, "║ 🎯 서버 분석 결과 수신 (스냅샷 #$snapshotCount)")
+                Log.i(TAG, "╠════════════════════════════════════════════════════════════════")
+                Log.i(TAG, "║ 📞 통화 ID: $callId")
+                Log.i(TAG, "║ ⚠️  피싱 여부: ${if (resultWithCount.isPhishing) "⛔ 피싱 의심" else "✅ 안전"}")
+                Log.i(TAG, "║ 📈 신뢰도: ${String.format("%.1f", resultWithCount.confidence * 100)}% (${resultWithCount.confidence})")
+                Log.i(TAG, "║ 🔴 위험 등급: ${resultWithCount.riskLevel}")
+                Log.i(TAG, "║ 💬 STT 텍스트: ${resultWithCount.transcriptionText.take(100)}${if (resultWithCount.transcriptionText.length > 100) "..." else ""}")
+                Log.i(TAG, "║ 📝 판단 근거: ${resultWithCount.reason}")
+                Log.i(TAG, "║ 🔍 탐지된 패턴: ${resultWithCount.detectedPatterns.joinToString(", ")}")
+                Log.i(TAG, "║ 🔧 파일 복구: ${if (resultWithCount.repaired) "✅ 복구됨" else "❌ 원본 사용"}")
+                Log.i(TAG, "╚════════════════════════════════════════════════════════════════")
+                
+                // StateFlow 업데이트 (ViewModel에서 observe 가능)
+                _analysisResult.value = Result.success(resultWithCount)
+                
+                // 콜백 호출
+                onResultCallback?.invoke(Result.success(resultWithCount))
+                
+                // 통화가 끝날 때까지 계속 전송 (위험도와 무관)
+                Log.i(TAG, "🔄 다음 스냅샷 전송 대기 중... (15초 후)")
+            }.onFailure { error ->
+                Log.e(TAG, "╔════════════════════════════════════════════════════════════════")
+                Log.e(TAG, "║ ❌ 서버 분석 실패 (스냅샷 #$snapshotCount)")
+                Log.e(TAG, "╠════════════════════════════════════════════════════════════════")
+                Log.e(TAG, "║ 📞 통화 ID: $callId")
+                Log.e(TAG, "║ ⚠️  오류 메시지: ${error.message}")
+                Log.e(TAG, "║ 🔍 오류 타입: ${error.javaClass.simpleName}")
+                Log.e(TAG, "╚════════════════════════════════════════════════════════════════")
+                error.printStackTrace()
+                
+                // StateFlow 업데이트
+                _analysisResult.value = Result.failure(error)
+                
+                // 콜백 호출
+                onResultCallback?.invoke(Result.failure(error))
+                
+                // 실패해도 계속 전송 시도
+                Log.w(TAG, "🔄 다음 스냅샷 전송 대기 중... (15초 후)")
+            }
+            
+        } catch (e: CancellationException) {
+            Log.w(TAG, "⚠️ 스냅샷 처리 취소됨 (정상 종료일 수 있음)")
+            // CancellationException은 정상적인 취소이므로 다시 throw하지 않음
+            return
+        } catch (e: Exception) {
+            Log.e(TAG, "")
+            Log.e(TAG, "╔════════════════════════════════════════════════════════════════")
+            Log.e(TAG, "║ ❌ 스냅샷 생성/전송 중 예외 발생")
+            Log.e(TAG, "╠════════════════════════════════════════════════════════════════")
+            Log.e(TAG, "║ 📞 통화 ID: $callId")
+            Log.e(TAG, "║ 📸 스냅샷 번호: #$snapshotCount")
+            Log.e(TAG, "║ 🔍 예외 타입: ${e.javaClass.simpleName}")
+            Log.e(TAG, "║ ⚠️  예외 메시지: ${e.message}")
+            if (e.cause != null) {
+                Log.e(TAG, "║ 🔗 원인 타입: ${e.cause?.javaClass?.simpleName}")
+                Log.e(TAG, "║ 🔗 원인 메시지: ${e.cause?.message}")
+            }
+            Log.e(TAG, "╚════════════════════════════════════════════════════════════════")
+            e.printStackTrace()
+            onResultCallback?.invoke(Result.failure(e))
+        }
+    }
+    
+    /**
+     * 통화 분석 종료
+     * 스냅샷 파일 삭제 및 리소스 정리
+     */
+    fun stopAnalysis() {
+        Log.i(TAG, "")
+        Log.i(TAG, "╔═══════════════════════════════════════════════════════════════════")
+        Log.i(TAG, "║ 🛑 통화 분석 종료")
+        Log.i(TAG, "╠═══════════════════════════════════════════════════════════════════")
+        Log.i(TAG, "║ 📞 통화 ID: $currentCallId")
+        Log.i(TAG, "║ 📊 총 스냅샷 수: $snapshotCount")
+        Log.i(TAG, "╚═══════════════════════════════════════════════════════════════════")
+        
+        shouldStop = true
+        analysisJob?.cancel()
+        analysisJob = null
+        
+        // 스냅샷 파일 삭제
+        try {
+            var deletedCount = 0
+            
+            if (snapshotFile?.exists() == true) {
+                snapshotFile?.delete()
+                deletedCount++
+            }
+            
+            if (workDir.exists()) {
+                val workFiles = workDir.listFiles()?.size ?: 0
+                workDir.deleteRecursively()
+                deletedCount += workFiles
+            }
+            
+            if (outDir.exists()) {
+                val outFiles = outDir.listFiles()?.size ?: 0
+                outDir.deleteRecursively()
+                deletedCount += outFiles
+            }
+            
+            Log.i(TAG, "🗑️  스냅샷 파일 정리 완료 (삭제된 파일: ${deletedCount}개)")
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ 스냅샷 파일 삭제 실패", e)
+        }
+        
+        currentCallId = null
+        sourceFile = null
+        snapshotCount = 0
+        onResultCallback = null
+        snapshotFile = null
+        
+        // StateFlow 초기화
+        _analysisResult.value = null
+        
+        Log.i(TAG, "✅ 통화 분석 종료 완료")
+        Log.i(TAG, "")
+    }
+    
+    /**
+     * 현재 분석 중인지 확인
+     */
+    fun isAnalyzing(): Boolean {
+        return currentCallId != null && !shouldStop
+    }
+}
+

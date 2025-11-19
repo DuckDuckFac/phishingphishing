@@ -2,9 +2,12 @@ package com.sajaguys.phishing.core.network
 
 import com.sajaguys.phishing.BuildConfig
 import com.sajaguys.phishing.data.api.AuthApiService
+import com.sajaguys.phishing.data.api.CallAnalysisApiService
 import com.sajaguys.phishing.data.api.SimulationApiService
 import com.sajaguys.phishing.data.repository.AuthRepository
 import com.sajaguys.phishing.data.repository.SimulationRepository
+import com.sajaguys.phishing.core.data.repository.CallAnalysisRepositoryImpl
+import com.sajaguys.phishing.core.domain.repository.CallAnalysisRepository
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -164,6 +167,20 @@ object NetworkModule {
     @Singleton
     fun provideSimulationRepository(apiService: SimulationApiService): SimulationRepository {
         return SimulationRepository(apiService)
+    }
+    
+    @Provides
+    @Singleton
+    fun provideCallAnalysisApiService(retrofit: Retrofit): CallAnalysisApiService {
+        return retrofit.create(CallAnalysisApiService::class.java)
+    }
+    
+    @Provides
+    @Singleton
+    fun provideCallAnalysisRepository(
+        apiService: CallAnalysisApiService
+    ): CallAnalysisRepository {
+        return CallAnalysisRepositoryImpl(apiService)
     }
 }
 

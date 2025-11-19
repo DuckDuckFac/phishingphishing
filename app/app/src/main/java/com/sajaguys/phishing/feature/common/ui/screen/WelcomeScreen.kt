@@ -290,7 +290,7 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
             runCatching {
                 Log.i("REC-TEST", "[WelcomeScreen] snapshotAndFinalize 호출 전")
                 // 복구 실행
-                val out = RecordingSnapshotter.snapshotAndFinalize(broken, dir, dir)
+                val out = RecordingSnapshotter.snapshotAndFinalize(broken, dir, dir, context)
                 Log.i("REC-TEST", "[WelcomeScreen] snapshotAndFinalize 호출 후 성공")
                 
                 Log.i("REC-TEST", "=== 복구 완료 ===")
