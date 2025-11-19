@@ -478,6 +478,17 @@ class CallAnalyzer @Inject constructor(
     fun isAnalyzing(): Boolean {
         return currentCallId != null && !shouldStop
     }
+
+    /**
+     * 현재 통화에서 추출된 전화번호 반환
+     * (녹음 파일명에서 파싱한 정보를 우선 사용)
+     */
+    fun currentPhoneNumber(): String? {
+        val metadata = currentCallMetadata
+        return metadata?.formattedPhoneNumber
+            ?.takeIf { it.isNotBlank() }
+            ?: metadata?.rawPhoneNumber
+    }
 }
 
 

@@ -7,7 +7,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -21,8 +23,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.sajaguys.phishing.feature.detectionhistory.ui.viewmodel.DetectionReportViewModel
 import com.sajaguys.phishing.feature.detectionhistory.ui.viewmodel.DetectionReportUiState
+import com.sajaguys.phishing.feature.detectionhistory.ui.viewmodel.DetectionReportViewModel
+import com.sajaguys.phishing.ui.theme.GreenLight
+import com.sajaguys.phishing.ui.theme.GreenNormal
+import com.sajaguys.phishing.ui.theme.OrangeLight
+import com.sajaguys.phishing.ui.theme.OrangeNormal
+import com.sajaguys.phishing.ui.theme.RedLight
+import com.sajaguys.phishing.ui.theme.RedNormal
 
 /**
  * 통화 분석 상세 리포트 화면
@@ -113,18 +121,47 @@ fun DetectionReportContent(record: com.sajaguys.phishing.core.data.local.entity.
 
 @Composable
 fun RiskLevelCard(record: com.sajaguys.phishing.core.data.local.entity.CallRecordEntity) {
-    val (bgColor, textColor, riskText) = when (record.riskLevel.uppercase()) {
-        "CRITICAL" -> Triple(Color(0xFFDC143C), Color.White, "매우 위험")
-        "HIGH" -> Triple(Color(0xFFFF6B6B), Color.White, "위험")
-        "MEDIUM" -> Triple(Color(0xFFFFA500), Color.White, "주의")
-        "LOW" -> Triple(Color(0xFFFFD700), Color.Black, "낮음")
-        else -> Triple(Color(0xFF90EE90), Color.Black, "안전")
+    val style = when (record.riskLevel.uppercase()) {
+        "CRITICAL" -> RiskReportStyle(
+            background = RedNormal,
+            text = Color.White,
+            label = "매우 위험",
+            icon = Icons.Filled.Security
+        )
+        "HIGH" -> RiskReportStyle(
+            background = RedLight,
+            text = RedNormal,
+            label = "위험",
+            icon = Icons.Filled.Security,
+            iconTint = RedNormal
+        )
+        "MEDIUM" -> RiskReportStyle(
+            background = OrangeLight,
+            text = OrangeNormal,
+            label = "주의",
+            icon = Icons.Filled.Warning,
+            iconTint = OrangeNormal
+        )
+        "LOW" -> RiskReportStyle(
+            background = Color(0xFFFFF2C6),
+            text = OrangeNormal,
+            label = "낮음",
+            icon = Icons.Filled.Warning,
+            iconTint = OrangeNormal
+        )
+        else -> RiskReportStyle(
+            background = GreenLight,
+            text = GreenNormal,
+            label = "안전",
+            icon = Icons.Filled.Check,
+            iconTint = GreenNormal
+        )
     }
     
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = bgColor)
+        colors = CardDefaults.cardColors(containerColor = style.background)
     ) {
         Row(
             modifier = Modifier
@@ -137,26 +174,34 @@ fun RiskLevelCard(record: com.sajaguys.phishing.core.data.local.entity.CallRecor
                 Text(
                     text = "위험도",
                     fontSize = 16.sp,
-                    color = textColor.copy(alpha = 0.8f)
+                    color = style.text.copy(alpha = 0.8f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = riskText,
+                    text = style.label,
                     fontSize = 32.sp,
                     fontWeight = FontWeight.Bold,
-                    color = textColor
+                    color = style.text
                 )
             }
             
             Icon(
-                imageVector = Icons.Default.Warning,
+                imageVector = style.icon,
                 contentDescription = "위험도",
-                tint = textColor,
+                tint = style.iconTint,
                 modifier = Modifier.size(48.dp)
             )
         }
     }
 }
+
+private data class RiskReportStyle(
+    val background: Color,
+    val text: Color,
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val iconTint: Color = text
+)
 
 @Composable
 fun CallInfoCard(record: com.sajaguys.phishing.core.data.local.entity.CallRecordEntity) {

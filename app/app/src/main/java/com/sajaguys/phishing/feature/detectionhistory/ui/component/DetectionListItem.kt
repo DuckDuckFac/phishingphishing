@@ -10,7 +10,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +22,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sajaguys.phishing.feature.detectionhistory.state.DetectionItem
 import com.sajaguys.phishing.feature.detectionhistory.state.RiskLevel
+import com.sajaguys.phishing.ui.theme.GreenLight
+import com.sajaguys.phishing.ui.theme.GreenNormal
+import com.sajaguys.phishing.ui.theme.OrangeLight
+import com.sajaguys.phishing.ui.theme.OrangeNormal
+import com.sajaguys.phishing.ui.theme.RedLight
+import com.sajaguys.phishing.ui.theme.RedNormal
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,21 +131,22 @@ fun DetectionListItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // 위험 레벨에 따른 아이콘 색상
-                val iconColor = when (item.riskLevel) {
-                    RiskLevel.DANGER -> Color(0xFFE53935) // 빨간색
-                    RiskLevel.CAUTION -> Color(0xFFFF9800) // 주황색
+                val (iconBackground, iconTint) = when (item.riskLevel) {
+                    RiskLevel.DANGER -> RedLight to RedNormal
+                    RiskLevel.CAUTION -> OrangeLight to OrangeNormal
+                    RiskLevel.SAFE -> GreenLight to GreenNormal
                 }
                 
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .background(iconColor, CircleShape),
+                        .background(iconBackground, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Phone,
                         contentDescription = "전화",
-                        tint = Color.White,
+                        tint = iconTint,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -177,21 +183,22 @@ private fun RiskLevelTag(
     riskLevel: RiskLevel,
     modifier: Modifier = Modifier
 ) {
-    val (text, color) = when (riskLevel) {
-        RiskLevel.DANGER -> "위험" to Color(0xFFE53935)
-        RiskLevel.CAUTION -> "주의" to Color(0xFFFF9800)
+    val (text, backgroundColor, textColor) = when (riskLevel) {
+        RiskLevel.DANGER -> Triple("위험", RedLight, RedNormal)
+        RiskLevel.CAUTION -> Triple("주의", OrangeLight, OrangeNormal)
+        RiskLevel.SAFE -> Triple("안전", GreenLight, GreenNormal)
     }
     
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = color
+        color = backgroundColor
     ) {
         Text(
             text = text,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = textColor,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }

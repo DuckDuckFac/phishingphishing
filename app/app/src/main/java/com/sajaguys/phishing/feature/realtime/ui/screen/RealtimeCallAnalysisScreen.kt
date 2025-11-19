@@ -1,6 +1,7 @@
 package com.sajaguys.phishing.feature.realtime.ui.screen
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +25,6 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,12 +40,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sajaguys.phishing.R
 import com.sajaguys.phishing.core.domain.model.CallAnalysisResult
 import com.sajaguys.phishing.feature.realtime.viewmodel.RealtimeCallAnalysisViewModel
 import com.sajaguys.phishing.ui.theme.GreenLight
@@ -120,102 +124,149 @@ fun RealtimeCallAnalysisScreen(
         return
     }
     
+    val isWaitingResult = uiState.currentResult == null && uiState.error == null
     Scaffold { paddingValues ->
+        if (isWaitingResult) {
+            val waitingPhoneNumber = callAnalyzer.currentPhoneNumber()
+                ?: uiState.currentResult?.phoneNumber
+                ?: uiState.callId
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(horizontal = 24.dp, vertical = 32.dp)
+            ) {
+                AnalyzingStateCard(
+                    modifier = Modifier.align(Alignment.Center),
+                    phoneNumber = waitingPhoneNumber,
+                    isAnalyzing = uiState.isAnalyzing
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // 분석 결과 표시
+                uiState.currentResult?.let { result ->
+                    CallRiskDisplay(
+                        result = result,
+                        callId = uiState.callId.ifBlank { result.callId }
+                    )
+                    TranscriptionCard(result = result)
+                    SnapshotInfoCard(
+                        snapshotCount = result.snapshotCount,
+                        repaired = result.repaired
+                    )
+                }
+                
+                // 에러 표시 (항상 하단)
+                uiState.error?.let { error ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp)
+                        ) {
+                            Text(
+                                text = "오류 발생",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = error,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalyzingStateCard(
+    phoneNumber: String,
+    isAnalyzing: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val displayNumber = phoneNumber.ifBlank { "번호 정보 없음" }
+    val statusText = if (isAnalyzing) {
+        "분석 결과 기다리는 중..."
+    } else {
+        "분석 준비 중입니다."
+    }
+    
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(0.dp, Color.Transparent)
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .border(
+                    width = 3.dp,
+                    color = borderColor,
+                    shape = RoundedCornerShape(28.dp)
+                )
+                .padding(horizontal = 24.dp, vertical = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            // 분석 중 표시
-            if (uiState.isAnalyzing) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text("서버 분석 중...")
-                    }
-                }
-            }
+            Text(
+                text = displayNumber,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurface
+            )
             
-            // 분석 결과 표시
-            if (uiState.currentResult != null) {
-                val result = uiState.currentResult!!
-                // 위험도 카드
-                CallRiskDisplay(
-                    result = result,
-                    callId = uiState.callId.ifBlank { result.callId }
+            Image(
+                painter = painterResource(id = R.drawable.analyzing),
+                contentDescription = "분석 대기 중",
+                modifier = Modifier
+                    .fillMaxWidth(0.6f)
+                    .aspectRatio(1f)
+            )
+            
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                
-                // STT 결과
-                TranscriptionCard(result = result)
-                
-                // 스냅샷 정보
-                SnapshotInfoCard(
-                    snapshotCount = result.snapshotCount,
-                    repaired = result.repaired
+                if (isAnalyzing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Text(
+                    text = "통화 내용을 분석하고 있어요.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 18.sp
                 )
-            }
-            
-            // 결과가 없을 때
-            if (!uiState.isAnalyzing && uiState.currentResult == null && uiState.error == null) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-                ) {
-                    Text(
-                        text = "분석 결과를 기다리는 중...",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                }
-            }
-            
-            // 에러 표시 (항상 하단)
-            uiState.error?.let { error ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-                        Text(
-                            text = "오류 발생",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = error,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    }
-                }
             }
         }
     }
