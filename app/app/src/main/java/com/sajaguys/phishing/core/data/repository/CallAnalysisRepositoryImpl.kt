@@ -39,17 +39,24 @@ class CallAnalysisRepositoryImpl @Inject constructor(
             Log.i(TAG, "╚══════════════════════════════════════════════════════════════════════")
             
             // 파일을 MultipartBody.Part로 변환
+            Log.i(TAG, "📦 Multipart 요청 생성 중...")
             val requestFile = snapshotFile.asRequestBody("audio/m4a".toMediaTypeOrNull())
             val filePart = MultipartBody.Part.createFormData("file", snapshotFile.name, requestFile)
+            Log.i(TAG, "✅ Multipart 요청 생성 완료")
             
             // API 호출 시작 시간
             val apiStartTime = System.currentTimeMillis()
-            Log.i(TAG, "⏱️  서버 API 호출 시작...")
+            Log.i(TAG, "")
+            Log.i(TAG, "⏱️  서버 API 호출 시작... (네트워크 전송)")
+            Log.i(TAG, "   └─ 엔드포인트: POST /ai/stt/repair-transcribe-detect")
+            Log.i(TAG, "   └─ Content-Type: multipart/form-data")
             
             val response = apiService.analyzeCall(
                 apiKey = BuildConfig.API_KEY,
                 file = filePart
             )
+            
+            Log.i(TAG, "📡 서버 응답 수신 완료")
             
             val apiElapsedTime = System.currentTimeMillis() - apiStartTime
             
