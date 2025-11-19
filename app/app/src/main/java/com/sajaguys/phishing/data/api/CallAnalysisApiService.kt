@@ -24,7 +24,7 @@ interface CallAnalysisApiService {
      * @return STT 결과 및 피싱 탐지 결과
      */
     @Multipart
-    @POST("/")
+    @POST("/ai/stt/repair-transcribe-detect")
     suspend fun analyzeCall(
         @Header("x-api-key") apiKey: String,
         @Part file: MultipartBody.Part
