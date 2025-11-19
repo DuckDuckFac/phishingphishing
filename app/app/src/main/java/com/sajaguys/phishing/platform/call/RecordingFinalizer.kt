@@ -93,7 +93,9 @@ object RecordingFinalizer {
                 }
             }
 
-            val out = File(outDir, source.nameWithoutExtension + "_snapshot.m4a")
+            // 출력 파일명도 영문으로 (공백, 한글 제거)
+            val timestamp = System.currentTimeMillis()
+            val out = File(outDir, "snapshot_${timestamp}.m4a")
             
             android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg M4A 변환 시작")
             android.util.Log.i("CallAnalyzer", "Step 2: 입력: ${source.absolutePath} (${source.length()} bytes)")

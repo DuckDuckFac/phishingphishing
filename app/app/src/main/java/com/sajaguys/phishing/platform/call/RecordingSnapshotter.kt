@@ -50,44 +50,60 @@ object RecordingSnapshotter {
                 }
             }
 
-            val snapshot = File(workDir, source.name + ".work.src")
-            
             android.util.Log.i("CallAnalyzer", "Step 2: RecordingSnapshotter 시작")
             android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일 - ${source.absolutePath} (${source.length()} bytes)")
+            android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일 형식 확인: ${source.extension}")
             
-            // 파일 복사 실행 - ContentResolver를 사용하여 오디오 데이터 직접 읽기
-            try {
-                android.util.Log.i("CallAnalyzer", "Step 2: copyAudioDataWithContentResolver 시작")
-                copyAudioDataWithContentResolver(context, source, snapshot)
-                android.util.Log.i("CallAnalyzer", "Step 2: copyAudioDataWithContentResolver 완료")
+            // 원본이 M4A인 경우 FFmpeg 변환 없이 원본 파일을 직접 사용
+            val result = try {
+                if (source.extension.equals("m4a", ignoreCase = true)) {
+                    android.util.Log.i("CallAnalyzer", "Step 2: ✅ 원본이 M4A 형식 → 스냅샷 생성 건너뛰고 원본 파일 직접 복사")
+                    // M4A 원본 파일을 그대로 출력 디렉토리로 복사 (FFmpeg 변환 불필요)
+                    val timestamp = System.currentTimeMillis()
+                    val outputFile = File(outDir, "snapshot_${timestamp}.m4a")
+                    source.copyTo(outputFile, overwrite = true)
+                    android.util.Log.i("CallAnalyzer", "Step 2: ✅ 원본 M4A 파일 복사 완료: ${outputFile.absolutePath} (${outputFile.length()} bytes)")
+                    outputFile
+                } else {
+                    // M4A가 아닌 경우에만 스냅샷 생성 및 FFmpeg 변환 수행
+                    android.util.Log.i("CallAnalyzer", "Step 2: 원본이 M4A가 아님 → 스냅샷 생성 및 FFmpeg 변환 필요")
+                    
+                    val timestamp = System.currentTimeMillis()
+                    val snapshot = File(workDir, "snapshot_${timestamp}.work.src")
+                    android.util.Log.i("CallAnalyzer", "Step 2: 스냅샷 파일 - ${snapshot.absolutePath}")
+                    
+                    // 파일 복사 실행 - ContentResolver를 사용하여 오디오 데이터 직접 읽기
+                    try {
+                        android.util.Log.i("CallAnalyzer", "Step 2: copyAudioDataWithContentResolver 시작")
+                        copyAudioDataWithContentResolver(context, source, snapshot)
+                        android.util.Log.i("CallAnalyzer", "Step 2: copyAudioDataWithContentResolver 완료")
+                    } catch (e: Exception) {
+                        android.util.Log.e("CallAnalyzer", "Step 2: copyAudioDataWithContentResolver 실패", e)
+                        android.util.Log.e("CallAnalyzer", "Step 2: 예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
+                        e.printStackTrace()
+                        throw IllegalStateException("스냅샷 생성 실패: ${e.message}", e)
+                    }
+                    
+                    // 스냅샷 파일이 제대로 생성되었는지 확인
+                    android.util.Log.i("CallAnalyzer", "Step 2: 스냅샷 확인 - exists=${snapshot.exists()}, isFile=${snapshot.isFile}, 크기=${snapshot.length()} bytes")
+                    if (!snapshot.exists() || !snapshot.isFile) {
+                        throw IllegalStateException("스냅샷 파일이 생성되지 않았습니다: ${snapshot.absolutePath}")
+                    }
+                    if (snapshot.length() == 0L) {
+                        throw IllegalStateException("스냅샷 파일이 비어있습니다: ${snapshot.absolutePath}")
+                    }
+                    
+                    android.util.Log.i("CallAnalyzer", "Step 2: RecordingFinalizer.finalizeToM4a 호출 시작")
+                    RecordingFinalizer.finalizeToM4a(snapshot, outDir)
+                }
             } catch (e: Exception) {
-                android.util.Log.e("CallAnalyzer", "Step 2: copyAudioDataWithContentResolver 실패", e)
+                android.util.Log.e("CallAnalyzer", "Step 2: 파일 처리 실패", e)
                 android.util.Log.e("CallAnalyzer", "Step 2: 예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
                 e.printStackTrace()
-                throw IllegalStateException("스냅샷 생성 실패: ${e.message}", e)
+                throw IllegalStateException("파일 처리 실패: ${e.message}", e)
             }
             
-            // 스냅샷 파일이 제대로 생성되었는지 확인
-            android.util.Log.i("CallAnalyzer", "Step 2: 스냅샷 확인 - exists=${snapshot.exists()}, isFile=${snapshot.isFile}, 크기=${snapshot.length()} bytes")
-            if (!snapshot.exists() || !snapshot.isFile) {
-                throw IllegalStateException("스냅샷 파일이 생성되지 않았습니다: ${snapshot.absolutePath}")
-            }
-            if (snapshot.length() == 0L) {
-                throw IllegalStateException("스냅샷 파일이 비어있습니다: ${snapshot.absolutePath}")
-            }
-            
-            android.util.Log.i("CallAnalyzer", "Step 2: RecordingFinalizer.finalizeToM4a 호출 시작")
-            // 무조건 M4A 형식으로 변환
-            val result = try {
-                RecordingFinalizer.finalizeToM4a(snapshot, outDir)
-            } catch (e: Exception) {
-                android.util.Log.e("CallAnalyzer", "Step 2: finalizeToM4a 실패", e)
-                android.util.Log.e("CallAnalyzer", "Step 2: finalizeToM4a 예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
-                e.printStackTrace()
-                throw IllegalStateException("M4A 변환 실패: ${e.message}", e)
-            }
-            
-            android.util.Log.i("CallAnalyzer", "Step 2: RecordingFinalizer.finalizeToM4a 완료 - ${result.absolutePath} (${result.length()} bytes)")
+            android.util.Log.i("CallAnalyzer", "Step 2: 파일 처리 완료 - ${result.absolutePath} (${result.length()} bytes)")
             android.util.Log.i("CallAnalyzer", "========== snapshotAndFinalize 완료 ==========")
             return result
         } catch (e: Exception) {
@@ -214,24 +230,25 @@ object RecordingSnapshotter {
     
     /**
      * MediaStore에서 파일 URI 찾기
+     * 다양한 방법으로 녹음 파일의 URI를 찾습니다.
      */
     private fun findFileUri(contentResolver: ContentResolver, source: File): Uri? {
         android.util.Log.i("CallAnalyzer", "Step 2: MediaStore 쿼리 시작 - 파일명: ${source.name}, 경로: ${source.absolutePath}")
         
-        // 방법 1: 파일 경로로 찾기
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.SIZE
+        )
+        
+        // 방법 1: 파일 경로로 찾기 (정확한 경로)
         try {
-            val projection = arrayOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.DATA,
-                MediaStore.Audio.Media.DISPLAY_NAME,
-                MediaStore.Audio.Media.DATE_MODIFIED
-            )
+            val selection = "${MediaStore.Audio.Media.DATA} = ?"
+            val selectionArgs = arrayOf(source.absolutePath)
             
-            // 경로로 찾기 시도
-            var selection = "${MediaStore.Audio.Media.DATA} = ?"
-            var selectionArgs = arrayOf(source.absolutePath)
-            
-            var cursor = contentResolver.query(
+            val cursor = contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                 projection,
                 selection,
@@ -254,13 +271,36 @@ object RecordingSnapshotter {
             android.util.Log.w("CallAnalyzer", "Step 2: 경로로 URI 찾기 실패", e)
         }
         
-        // 방법 2: 파일명으로 찾기 (최신 파일 우선)
+        // 방법 2: 파일명 + 크기로 찾기 (더 정확)
         try {
-            val projection = arrayOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.DISPLAY_NAME,
-                MediaStore.Audio.Media.DATE_MODIFIED
+            val selection = "${MediaStore.Audio.Media.DISPLAY_NAME} = ? AND ${MediaStore.Audio.Media.SIZE} = ?"
+            val selectionArgs = arrayOf(source.name, source.length().toString())
+            
+            val cursor = contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
             )
+            
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    val id = it.getLong(it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
+                    val uri = Uri.withAppendedPath(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id.toString()
+                    )
+                    android.util.Log.i("CallAnalyzer", "Step 2: MediaStore에서 URI 찾음 (파일명+크기로): $uri")
+                    return uri
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CallAnalyzer", "Step 2: 파일명+크기로 URI 찾기 실패", e)
+        }
+        
+        // 방법 3: 파일명으로 찾기 (최신 파일 우선)
+        try {
             val selection = "${MediaStore.Audio.Media.DISPLAY_NAME} = ?"
             val selectionArgs = arrayOf(source.name)
             
@@ -269,7 +309,7 @@ object RecordingSnapshotter {
                 projection,
                 selection,
                 selectionArgs,
-                "${MediaStore.Audio.Media.DATE_MODIFIED} DESC" // 최신 파일 우선
+                "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
             )
             
             cursor?.use {
@@ -285,6 +325,37 @@ object RecordingSnapshotter {
             }
         } catch (e: Exception) {
             android.util.Log.w("CallAnalyzer", "Step 2: 파일명으로 URI 찾기 실패", e)
+        }
+        
+        // 방법 4: 최근 수정된 오디오 파일 찾기 (파일명 부분 일치)
+        try {
+            // 파일명에서 확장자를 제외한 이름 추출
+            val nameWithoutExt = source.nameWithoutExtension
+            val selection = "${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.DATA} LIKE ?"
+            val selectionArgs = arrayOf("%$nameWithoutExt%", "%${source.absolutePath}%")
+            
+            val cursor = contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                "${MediaStore.Audio.Media.DATE_MODIFIED} DESC LIMIT 1"
+            )
+            
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    val id = it.getLong(it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
+                    val dataPath = it.getString(it.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA))
+                    val uri = Uri.withAppendedPath(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id.toString()
+                    )
+                    android.util.Log.i("CallAnalyzer", "Step 2: MediaStore에서 URI 찾음 (부분일치로): $uri, path=$dataPath")
+                    return uri
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CallAnalyzer", "Step 2: 부분일치로 URI 찾기 실패", e)
         }
         
         android.util.Log.w("CallAnalyzer", "Step 2: MediaStore에서 URI를 찾을 수 없음")

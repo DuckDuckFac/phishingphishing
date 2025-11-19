@@ -78,7 +78,57 @@ class CallMonitoringService : Service() {
     
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "서비스 시작")
+        
+        // Foreground Service 필수: 5초 이내에 startForeground() 호출 필요
+        try {
+            val notification = createNotification()
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                // Android 10+ (API 29+): foregroundServiceType 지정
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            Log.d(TAG, "Foreground Service 시작 완료")
+        } catch (e: Exception) {
+            Log.e(TAG, "Foreground Service 시작 실패", e)
+        }
+        
         return START_STICKY
+    }
+    
+    private fun createNotification(): android.app.Notification {
+        val channelId = "call_monitoring_channel"
+        
+        // Android 8.0+ Notification Channel 생성
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val channel = android.app.NotificationChannel(
+                channelId,
+                "통화 모니터링",
+                android.app.NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "통화 중 피싱 감지 서비스"
+                setShowBadge(false)
+            }
+            
+            val notificationManager = getSystemService(android.app.NotificationManager::class.java)
+            notificationManager.createNotificationChannel(channel)
+        }
+        
+        return android.app.Notification.Builder(this, channelId)
+            .setContentTitle("통화 모니터링 중")
+            .setContentText("피싱 감지 서비스가 실행 중입니다")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setOngoing(true)
+            .build()
+    }
+    
+    companion object {
+        private const val TAG = "CallMonitoringService"
+        private const val NOTIFICATION_ID = 1001
     }
     
     /**
@@ -535,10 +585,6 @@ class CallMonitoringService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "onDestroy 처리 중 예외 발생", e)
         }
-    }
-    
-    companion object {
-        private const val TAG = "CallMonitoringService"
     }
 }
 
