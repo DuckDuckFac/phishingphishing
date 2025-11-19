@@ -157,40 +157,40 @@ fun RealtimeCallAnalysisScreen(
                         result = result,
                         callId = uiState.callId.ifBlank { result.callId }
                     )
-                    TranscriptionCard(result = result)
-                    SnapshotInfoCard(
-                        snapshotCount = result.snapshotCount,
-                        repaired = result.repaired
-                    )
+                    // TranscriptionCard(result = result) // STT 결과 화면 숨김
+                    // SnapshotInfoCard(
+                    //     snapshotCount = result.snapshotCount,
+                    //     repaired = result.repaired
+                    // ) // 스냅샷 번호 화면 숨김
                 }
                 
-                // 에러 표시 (항상 하단)
-                uiState.error?.let { error ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                        ) {
-                            Text(
-                                text = "오류 발생",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = error,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                    }
-                }
+                // 에러 표시 (항상 하단) - 화면에서 숨김
+                // uiState.error?.let { error ->
+                //     Card(
+                //         modifier = Modifier.fillMaxWidth(),
+                //         colors = CardDefaults.cardColors(
+                //             containerColor = MaterialTheme.colorScheme.errorContainer
+                //         )
+                //     ) {
+                //         Column(
+                //             modifier = Modifier
+                //                 .fillMaxWidth()
+                //                 .padding(16.dp)
+                //         ) {
+                //             Text(
+                //                 text = "오류 발생",
+                //                 style = MaterialTheme.typography.titleMedium,
+                //                 fontWeight = FontWeight.Bold,
+                //                 color = MaterialTheme.colorScheme.onErrorContainer
+                //             )
+                //             Spacer(modifier = Modifier.height(8.dp))
+                //             Text(
+                //                 text = error,
+                //                 color = MaterialTheme.colorScheme.onErrorContainer
+                //             )
+                //         }
+                //     }
+                // }
             }
         }
     }
