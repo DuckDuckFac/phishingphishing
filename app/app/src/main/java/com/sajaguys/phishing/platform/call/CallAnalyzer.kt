@@ -27,10 +27,11 @@ import javax.inject.Singleton
  * 실시간으로 스냅샷을 생성하여 서버에 보내고 분석 결과를 받아옴
  * 
  * 동작 방식:
- * 1. 전화 시작 후 15초마다 주기적으로 스냅샷 전송
- * 2. 서버로부터 분석 결과(STT + 피싱 탐지) 수신
- * 3. 통화가 끝날 때까지 계속 전송 (위험도와 무관)
- * 4. 전화 종료 시 스냅샷 파일 삭제
+ * 1. 전화 시작 후 초기 15초 대기 후 첫 번째 스냅샷 전송
+ * 2. 서버 응답이 오면 바로 다음 스냅샷 전송 (응답 기반)
+ * 3. 서버로부터 분석 결과(STT + 피싱 탐지) 수신
+ * 4. 통화가 끝날 때까지 계속 전송 (위험도와 무관)
+ * 5. 전화 종료 시 스냅샷 파일 삭제
  */
 @Singleton
 class CallAnalyzer @Inject constructor(
@@ -99,7 +100,7 @@ class CallAnalyzer @Inject constructor(
         Log.i(TAG, "║ 📂 녹음 파일: ${sourceFile.name}")
         Log.i(TAG, "║ 📊 파일 크기: ${sourceFile.length()} bytes")
         Log.i(TAG, "║ 📁 파일 경로: ${sourceFile.absolutePath}")
-        Log.i(TAG, "║ ⏰ 전송 주기: 15초마다")
+        Log.i(TAG, "║ ⏰ 전송 방식: 초기 15초 대기 후 응답 기반 전송")
         Log.i(TAG, "║ 🔄 중단 조건: 통화 종료 시까지 계속")
         Log.i(TAG, "╚═══════════════════════════════════════════════════════════════════")
         Log.i(TAG, "")
@@ -127,45 +128,38 @@ class CallAnalyzer @Inject constructor(
         analysisJob = analyzerScope.launch {
             try {
                 Log.i(TAG, "")
-                Log.i(TAG, "🔄 주기적 스냅샷 전송 루프 시작 (15초 간격)")
+                Log.i(TAG, "🔄 스냅샷 전송 시작 (초기 15초 대기 후 응답 기반 전송)")
                 Log.i(TAG, "")
                 
-                // 15초마다 반복해서 스냅샷 전송
-                while (!shouldStop && currentCallId == callId && coroutineContext.isActive) {
-                    Log.i(TAG, "⏰ 다음 스냅샷 전송까지 대기 중... (15초)")
-                    
-                    val startTime = System.currentTimeMillis()
-                    try {
-                        delay(SNAPSHOT_INTERVAL_MS)
-                        val elapsed = System.currentTimeMillis() - startTime
-                        Log.i(TAG, "✅ 대기 완료 (경과 시간: ${elapsed}ms)")
-                    } catch (e: CancellationException) {
-                        val elapsed = System.currentTimeMillis() - startTime
-                        Log.w(TAG, "⚠️ 대기 중 취소됨 (경과 시간: ${elapsed}ms)")
-                        return@launch
-                    }
-                    
-                    if (shouldStop) {
-                        Log.w(TAG, "⚠️ 분석 중단됨 - shouldStop=true")
-                        break
-                    }
-                    
-                    if (currentCallId != callId) {
-                        Log.w(TAG, "⚠️ 분석 중단됨 - currentCallId 변경됨 (기대: $callId, 실제: $currentCallId)")
-                        break
-                    }
-                    
-                    try {
-                        sendSnapshot(callId)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "❌ sendSnapshot 호출 중 예외 발생", e)
-                        e.printStackTrace()
-                        onResultCallback?.invoke(Result.failure(e))
-                    }
+                // 초기 15초 대기
+                Log.i(TAG, "⏰ 첫 번째 스냅샷 전송까지 대기 중... (15초)")
+                val startTime = System.currentTimeMillis()
+                try {
+                    delay(SNAPSHOT_INTERVAL_MS)
+                    val elapsed = System.currentTimeMillis() - startTime
+                    Log.i(TAG, "✅ 대기 완료 (경과 시간: ${elapsed}ms)")
+                } catch (e: CancellationException) {
+                    val elapsed = System.currentTimeMillis() - startTime
+                    Log.w(TAG, "⚠️ 대기 중 취소됨 (경과 시간: ${elapsed}ms)")
+                    return@launch
+                }
+                
+                if (shouldStop || currentCallId != callId) {
+                    Log.w(TAG, "⚠️ 분석 중단됨 - shouldStop=$shouldStop, currentCallId=${currentCallId}")
+                    return@launch
+                }
+                
+                // 첫 번째 스냅샷 전송 시작
+                try {
+                    sendSnapshot(callId)
+                } catch (e: Exception) {
+                    Log.e(TAG, "❌ sendSnapshot 호출 중 예외 발생", e)
+                    e.printStackTrace()
+                    onResultCallback?.invoke(Result.failure(e))
                 }
                 
                 Log.i(TAG, "")
-                Log.i(TAG, "🏁 주기적 스냅샷 전송 루프 종료")
+                Log.i(TAG, "🏁 스냅샷 전송 종료")
                 Log.i(TAG, "")
                 
             } catch (e: CancellationException) {
@@ -232,9 +226,14 @@ class CallAnalyzer @Inject constructor(
             
             // 2. 서버에 전송
             Log.i(TAG, "")
-            Log.i(TAG, "🚀 서버로 전송 중...")
-            Log.i(TAG, "   └─ API: /stt/repair-transcribe-detect")
-            Log.i(TAG, "   └─ 파일: ${m4aSnapshot.name} (${m4aSnapshot.length()} bytes)")
+            Log.i(TAG, "┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+            Log.i(TAG, "┃ 🚀 서버로 전송 시작 (스냅샷 #$snapshotCount)")
+            Log.i(TAG, "┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+            Log.i(TAG, "┃ 📞 통화 ID: $callId")
+            Log.i(TAG, "┃ 🌐 API: /ai/stt/repair-transcribe-detect")
+            Log.i(TAG, "┃ 📁 파일명: ${m4aSnapshot.name}")
+            Log.i(TAG, "┃ 📊 파일 크기: ${m4aSnapshot.length()} bytes (${m4aSnapshot.length() / 1024}KB)")
+            Log.i(TAG, "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
             
             val uploadStartTime = System.currentTimeMillis()
             val result = callAnalysisRepository.analyzeSnapshot(
@@ -243,16 +242,21 @@ class CallAnalyzer @Inject constructor(
             )
             val uploadElapsedTime = System.currentTimeMillis() - uploadStartTime
             
-            Log.i(TAG, "✅ 서버 전송 완료! (소요 시간: ${uploadElapsedTime}ms)")
+            Log.i(TAG, "")
+            Log.i(TAG, "┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+            Log.i(TAG, "┃ ✅ 서버 전송 완료 (스냅샷 #$snapshotCount)")
+            Log.i(TAG, "┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+            Log.i(TAG, "┃ ⏱️  총 소요 시간: ${uploadElapsedTime}ms (${String.format("%.2f", uploadElapsedTime / 1000.0)}초)")
+            Log.i(TAG, "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
             Log.i(TAG, "")
             
-            // 3. 결과 처리
+            // 3. 결과 처리 및 다음 스냅샷 전송
             result.onSuccess { analysisResult ->
                 val resultWithCount = analysisResult.copy(snapshotCount = snapshotCount)
                 
                 // 📊 상세 로그 출력
                 Log.i(TAG, "╔════════════════════════════════════════════════════════════════")
-                Log.i(TAG, "║ 🎯 서버 분석 결과 수신 (스냅샷 #$snapshotCount)")
+                Log.i(TAG, "║ 🎯 서버 분석 결과 수신 완료 (스냅샷 #$snapshotCount)")
                 Log.i(TAG, "╠════════════════════════════════════════════════════════════════")
                 Log.i(TAG, "║ 📞 통화 ID: $callId")
                 Log.i(TAG, "║ ⚠️  피싱 여부: ${if (resultWithCount.isPhishing) "⛔ 피싱 의심" else "✅ 안전"}")
@@ -270,8 +274,20 @@ class CallAnalyzer @Inject constructor(
                 // 콜백 호출
                 onResultCallback?.invoke(Result.success(resultWithCount))
                 
-                // 통화가 끝날 때까지 계속 전송 (위험도와 무관)
-                Log.i(TAG, "🔄 다음 스냅샷 전송 대기 중... (15초 후)")
+                // 응답이 오면 바로 다음 스냅샷 전송
+                if (!shouldStop && currentCallId == callId) {
+                    Log.i(TAG, "🔄 응답 수신 완료 - 다음 스냅샷 전송 시작")
+                    analyzerScope.launch {
+                        try {
+                            sendSnapshot(callId)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "❌ 다음 스냅샷 전송 중 예외 발생", e)
+                            e.printStackTrace()
+                        }
+                    }
+                } else {
+                    Log.i(TAG, "⏹️  다음 스냅샷 전송 중단 - shouldStop=$shouldStop, currentCallId=$currentCallId")
+                }
             }.onFailure { error ->
                 Log.e(TAG, "╔════════════════════════════════════════════════════════════════")
                 Log.e(TAG, "║ ❌ 서버 분석 실패 (스냅샷 #$snapshotCount)")
@@ -288,8 +304,20 @@ class CallAnalyzer @Inject constructor(
                 // 콜백 호출
                 onResultCallback?.invoke(Result.failure(error))
                 
-                // 실패해도 계속 전송 시도
-                Log.w(TAG, "🔄 다음 스냅샷 전송 대기 중... (15초 후)")
+                // 실패해도 응답이 오면 다음 스냅샷 전송 시도
+                if (!shouldStop && currentCallId == callId) {
+                    Log.w(TAG, "🔄 응답 수신 완료 (실패) - 다음 스냅샷 전송 시작")
+                    analyzerScope.launch {
+                        try {
+                            sendSnapshot(callId)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "❌ 다음 스냅샷 전송 중 예외 발생", e)
+                            e.printStackTrace()
+                        }
+                    }
+                } else {
+                    Log.i(TAG, "⏹️  다음 스냅샷 전송 중단 - shouldStop=$shouldStop, currentCallId=$currentCallId")
+                }
             }
             
         } catch (e: CancellationException) {
