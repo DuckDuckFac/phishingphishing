@@ -1,16 +1,24 @@
 package com.sajaguys.phishing.platform.call
 
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.provider.MediaStore
 import android.util.Log
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 
 /**
  * 통화 중 "열려있는" 원본 녹음 파일을 안전하게 스냅샷 복사하여,
  * 현재 시점까지의 바이트만으로 재생 가능한 완성본을 생성한다.
- * - 원자적 쓰기(tmp -> rename)
- * - 델타 복사(같은 소스에 대한 연속 호출 시 이어붙임)
+ * 
+ * Android 10+ Scoped Storage 대응:
+ * - ContentResolver를 사용하여 오디오 데이터 직접 읽기
+ * - 파일 경로 접근 대신 MediaStore URI 사용
  */
 object RecordingSnapshotter {
 
@@ -21,60 +29,83 @@ object RecordingSnapshotter {
      * [RecordingFinalizer]를 통해 재생 가능한 완성본을 만든다.
      * @return 생성된 완성본 파일
      */
-    fun snapshotAndFinalize(source: File, workDir: File, outDir: File): File {
-        require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
-        if (!workDir.exists()) {
-            if (!workDir.mkdirs()) {
-                throw IllegalStateException("작업 디렉토리를 생성할 수 없습니다: ${workDir.absolutePath}")
-            }
-        }
-        if (!outDir.exists()) {
-            if (!outDir.mkdirs()) {
-                throw IllegalStateException("출력 디렉토리를 생성할 수 없습니다: ${outDir.absolutePath}")
-            }
-        }
-
-        val snapshot = File(workDir, source.name + ".work.src")
-        
-        android.util.Log.i("CallAnalyzer", "Step 2: RecordingSnapshotter 시작")
-        android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일 - ${source.absolutePath} (${source.length()} bytes)")
-        
-        // 파일 복사 실행
+    fun snapshotAndFinalize(source: File, workDir: File, outDir: File, context: Context?): File {
         try {
-            android.util.Log.i("CallAnalyzer", "Step 2: safeDeltaCopy 시작")
-            safeDeltaCopy(source, snapshot)
-            android.util.Log.i("CallAnalyzer", "Step 2: safeDeltaCopy 완료")
+            android.util.Log.i("CallAnalyzer", "========== snapshotAndFinalize 시작 ==========")
+            android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일 확인 - exists=${source.exists()}, isFile=${source.isFile}, path=${source.absolutePath}")
+            
+            require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
+            require(context != null) { "Context is required for ContentResolver access" }
+            
+            if (!workDir.exists()) {
+                android.util.Log.i("CallAnalyzer", "Step 2: 작업 디렉토리 생성 중: ${workDir.absolutePath}")
+                if (!workDir.mkdirs()) {
+                    throw IllegalStateException("작업 디렉토리를 생성할 수 없습니다: ${workDir.absolutePath}")
+                }
+            }
+            if (!outDir.exists()) {
+                android.util.Log.i("CallAnalyzer", "Step 2: 출력 디렉토리 생성 중: ${outDir.absolutePath}")
+                if (!outDir.mkdirs()) {
+                    throw IllegalStateException("출력 디렉토리를 생성할 수 없습니다: ${outDir.absolutePath}")
+                }
+            }
+
+            val snapshot = File(workDir, source.name + ".work.src")
+            
+            android.util.Log.i("CallAnalyzer", "Step 2: RecordingSnapshotter 시작")
+            android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일 - ${source.absolutePath} (${source.length()} bytes)")
+            
+            // 파일 복사 실행 - ContentResolver를 사용하여 오디오 데이터 직접 읽기
+            try {
+                android.util.Log.i("CallAnalyzer", "Step 2: copyAudioDataWithContentResolver 시작")
+                copyAudioDataWithContentResolver(context, source, snapshot)
+                android.util.Log.i("CallAnalyzer", "Step 2: copyAudioDataWithContentResolver 완료")
+            } catch (e: Exception) {
+                android.util.Log.e("CallAnalyzer", "Step 2: copyAudioDataWithContentResolver 실패", e)
+                android.util.Log.e("CallAnalyzer", "Step 2: 예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
+                e.printStackTrace()
+                throw IllegalStateException("스냅샷 생성 실패: ${e.message}", e)
+            }
+            
+            // 스냅샷 파일이 제대로 생성되었는지 확인
+            android.util.Log.i("CallAnalyzer", "Step 2: 스냅샷 확인 - exists=${snapshot.exists()}, isFile=${snapshot.isFile}, 크기=${snapshot.length()} bytes")
+            if (!snapshot.exists() || !snapshot.isFile) {
+                throw IllegalStateException("스냅샷 파일이 생성되지 않았습니다: ${snapshot.absolutePath}")
+            }
+            if (snapshot.length() == 0L) {
+                throw IllegalStateException("스냅샷 파일이 비어있습니다: ${snapshot.absolutePath}")
+            }
+            
+            android.util.Log.i("CallAnalyzer", "Step 2: RecordingFinalizer.finalizeToM4a 호출 시작")
+            // 무조건 M4A 형식으로 변환
+            val result = try {
+                RecordingFinalizer.finalizeToM4a(snapshot, outDir)
+            } catch (e: Exception) {
+                android.util.Log.e("CallAnalyzer", "Step 2: finalizeToM4a 실패", e)
+                android.util.Log.e("CallAnalyzer", "Step 2: finalizeToM4a 예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
+                e.printStackTrace()
+                throw IllegalStateException("M4A 변환 실패: ${e.message}", e)
+            }
+            
+            android.util.Log.i("CallAnalyzer", "Step 2: RecordingFinalizer.finalizeToM4a 완료 - ${result.absolutePath} (${result.length()} bytes)")
+            android.util.Log.i("CallAnalyzer", "========== snapshotAndFinalize 완료 ==========")
+            return result
         } catch (e: Exception) {
-            android.util.Log.e("CallAnalyzer", "Step 2: safeDeltaCopy 실패", e)
-            throw IllegalStateException("스냅샷 생성 실패: ${e.message}", e)
+            android.util.Log.e("CallAnalyzer", "========== snapshotAndFinalize 전체 실패 ==========")
+            android.util.Log.e("CallAnalyzer", "예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
+            e.printStackTrace()
+            throw e
         }
-        
-        // 스냅샷 파일이 제대로 생성되었는지 확인
-        android.util.Log.i("CallAnalyzer", "Step 2: 스냅샷 확인 - exists=${snapshot.exists()}, 크기=${snapshot.length()} bytes")
-        if (!snapshot.exists() || !snapshot.isFile) {
-            throw IllegalStateException("스냅샷 파일이 생성되지 않았습니다: ${snapshot.absolutePath}")
-        }
-        if (snapshot.length() == 0L) {
-            throw IllegalStateException("스냅샷 파일이 비어있습니다: ${snapshot.absolutePath}")
-        }
-        
-        android.util.Log.i("CallAnalyzer", "Step 2: RecordingFinalizer.finalizeToM4a 호출 시작")
-        // 무조건 M4A 형식으로 변환
-        val result = RecordingFinalizer.finalizeToM4a(snapshot, outDir)
-        android.util.Log.i("CallAnalyzer", "Step 2: RecordingFinalizer.finalizeToM4a 완료 - ${result.absolutePath} (${result.length()} bytes)")
-        return result
     }
 
     /**
      * 지정된 기간 동안 주기적으로 스냅샷을 갱신하며 최신 완성본을 계속 갱신한다.
-     * @param pollIntervalMs 폴링 주기(예: 2000ms)
-     * @param durationMs 전체 대기 시간(예: 15000ms)
-     * @return 마지막으로 생성된 완성본 파일(없으면 null)
      */
     fun pollSnapshotAndFinalize(
         source: File,
         workDir: File,
         outDir: File,
+        context: Context?,
         pollIntervalMs: Long = 2000,
         durationMs: Long = 15000
     ): File? {
@@ -82,7 +113,7 @@ object RecordingSnapshotter {
         val start = System.currentTimeMillis()
         while (System.currentTimeMillis() - start < durationMs) {
             try {
-                lastOut = snapshotAndFinalize(source, workDir, outDir)
+                lastOut = snapshotAndFinalize(source, workDir, outDir, context)
             } catch (_: Throwable) {
                 // 무시 후 다음 라운드 재시도
             }
@@ -92,162 +123,262 @@ object RecordingSnapshotter {
     }
 
     /**
-     * 같은 소스에 대해 누적 델타만 복사하여 스냅샷을 갱신한다.
-     * 실패 시 예외를 throw하여 호출측에서 처리하도록 한다.
+     * ContentResolver를 사용하여 오디오 데이터를 직접 읽어서 스냅샷 파일에 저장
+     * Android 10+ Scoped Storage 대응
      */
-    private fun safeDeltaCopy(source: File, snapshot: File) {
+    private fun copyAudioDataWithContentResolver(
+        context: Context,
+        source: File,
+        snapshot: File
+    ) {
+        android.util.Log.i("CallAnalyzer", "========== copyAudioDataWithContentResolver 시작 ==========")
+        android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일: ${source.absolutePath}")
+        android.util.Log.i("CallAnalyzer", "Step 2: 스냅샷 파일: ${snapshot.absolutePath}")
+        
+        val contentResolver = context.contentResolver
         val key = source.absolutePath
-        val last = sourcePathToOffset[key] ?: 0L
+        val lastOffset = sourcePathToOffset[key] ?: 0L
         
-        Log.i("REC-TEST", "[safeDeltaCopy] 시작")
-        Log.i("REC-TEST", "[safeDeltaCopy] 원본 경로: ${source.absolutePath}")
-        Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷 경로: ${snapshot.absolutePath}")
-        Log.i("REC-TEST", "[safeDeltaCopy] 이전 오프셋: $last")
+        // 1. MediaStore에서 파일 URI 찾기
+        android.util.Log.i("CallAnalyzer", "Step 2: MediaStore에서 파일 URI 찾기 시작...")
+        val fileUri = findFileUri(contentResolver, source)
         
-        // 원본 파일 접근 가능 여부 확인
-        android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일 확인 - exists=${source.exists()}, isFile=${source.isFile}, canRead=${source.canRead()}")
-        if (!source.exists()) {
-            throw IllegalStateException("원본 파일이 존재하지 않습니다: ${source.absolutePath}")
+        // MediaStore에서 찾지 못하면 직접 파일 접근 시도
+        if (fileUri == null) {
+            android.util.Log.w("CallAnalyzer", "Step 2: MediaStore에서 URI를 찾을 수 없음, 직접 파일 접근 시도")
+            copyFileDirectly(source, snapshot, lastOffset)
+            return
         }
         
-        if (!source.isFile) {
-            throw IllegalArgumentException("원본이 파일이 아닙니다: ${source.absolutePath}")
-        }
+        android.util.Log.i("CallAnalyzer", "Step 2: 파일 URI 찾음: $fileUri")
         
-        // canRead()는 권한이 없어도 false를 반환할 수 있으므로, 실제로 파일을 열어보는 것으로 확인
-        // Android 10+ Scoped Storage에서는 canRead()가 false일 수 있지만 실제로는 읽을 수 있는 경우가 있음
-        
-        // 파일이 아직 쓰기 중일 수 있으므로 크기가 안정될 때까지 대기
-        var srcLen = source.length()
-        var retryCount = 0
-        val maxRetries = 10
-        while (retryCount < maxRetries) {
-            val newLen = source.length()
-            if (newLen == srcLen) {
-                // 크기가 변하지 않았으면 안정된 것으로 간주
-                break
+        // 2. ContentResolver로 오디오 데이터 읽기
+        android.util.Log.i("CallAnalyzer", "Step 2: ContentResolver.openInputStream 호출 중...")
+        contentResolver.openInputStream(fileUri)?.use { inputStream ->
+            android.util.Log.i("CallAnalyzer", "Step 2: InputStream 획득 성공")
+            
+            // 스냅샷 파일에 데이터 쓰기
+            val parentDir = snapshot.parentFile
+            if (parentDir != null && !parentDir.exists()) {
+                parentDir.mkdirs()
             }
-            srcLen = newLen
-            retryCount++
-            if (retryCount < maxRetries) {
-                Thread.sleep(100) // 0.1초 대기
-            }
-        }
-        
-        android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일 크기: $srcLen bytes (재시도: $retryCount)")
-        
-        if (srcLen <= last) {
-            Log.i("REC-TEST", "[safeDeltaCopy] 이미 복사 완료된 것으로 보임 (srcLen=$srcLen <= last=$last)")
-            // 이미 복사 완료된 경우 기존 스냅샷 확인 후 반환
-            if (snapshot.exists() && snapshot.isFile) {
-                Log.i("REC-TEST", "[safeDeltaCopy] 기존 스냅샷이 존재하므로 스킵")
-                return
-            }
-            Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷이 없으므로 처음부터 복사 진행")
-        }
-
-        val parentDir = snapshot.parentFile
-        if (parentDir == null) {
-            throw IllegalStateException("스냅샷 파일의 부모 디렉토리가 null입니다: ${snapshot.absolutePath}")
-        }
-        
-        Log.i("REC-TEST", "[safeDeltaCopy] 부모 디렉토리: ${parentDir.absolutePath}")
-        
-        if (!parentDir.exists()) {
-            Log.i("REC-TEST", "[safeDeltaCopy] 부모 디렉토리 생성 시도")
-            if (!parentDir.mkdirs()) {
-                throw IllegalStateException("작업 디렉토리를 생성할 수 없습니다: ${parentDir.absolutePath}")
-            }
-            Log.i("REC-TEST", "[safeDeltaCopy] 부모 디렉토리 생성 완료")
-        }
-        
-        val tmp = File(parentDir, snapshot.name + ".tmp")
-        Log.i("REC-TEST", "[safeDeltaCopy] 임시 파일: ${tmp.absolutePath}")
-
-        try {
-            // 기존 스냅샷이 있다면 먼저 복사
-            if (snapshot.exists()) {
-                Log.i("REC-TEST", "[safeDeltaCopy] 기존 스냅샷 복사 중...")
-                FileInputStream(snapshot).channel.use { existing ->
-                    RandomAccessFile(tmp, "rw").channel.use { out ->
-                        transferAll(existing, out)
-                    }
-                }
-                Log.i("REC-TEST", "[safeDeltaCopy] 기존 스냅샷 복사 완료")
+            
+            // 기존 스냅샷이 있으면 이어서 쓰기, 없으면 새로 생성
+            val outputStream = if (snapshot.exists() && lastOffset > 0) {
+                android.util.Log.i("CallAnalyzer", "Step 2: 기존 스냅샷에 이어서 쓰기 (offset: $lastOffset)")
+                FileOutputStream(snapshot, true) // append mode
             } else {
-                Log.i("REC-TEST", "[safeDeltaCopy] 빈 임시 파일 생성")
-                // 빈 파일 생성
-                RandomAccessFile(tmp, "rw").use { /* touch file */ }
+                android.util.Log.i("CallAnalyzer", "Step 2: 새 스냅샷 파일 생성")
+                FileOutputStream(snapshot, false) // overwrite mode
             }
-
-            // 소스에서 델타만 이어붙임
-            android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일에서 데이터 읽기 시작 (offset: $last, length: ${srcLen - last})")
-            try {
-                // 실제로 파일을 열어서 읽기 시도
-                android.util.Log.i("CallAnalyzer", "Step 2: RandomAccessFile 열기 시도...")
-                RandomAccessFile(source, "r").channel.use { inCh ->
-                    RandomAccessFile(tmp, "rw").channel.use { out ->
-                        out.position(out.size())
-                        android.util.Log.i("CallAnalyzer", "Step 2: 파일 전송 시작...")
-                        val transferred = inCh.transferTo(last, srcLen - last, out)
-                        android.util.Log.i("CallAnalyzer", "Step 2: 전송 완료 - $transferred bytes / 필요: ${srcLen - last} bytes")
-                        if (transferred < srcLen - last) {
-                            throw IllegalStateException("파일 복사가 완료되지 않았습니다. 전송됨: $transferred / 필요: ${srcLen - last}")
+            
+            outputStream.use { out ->
+                // offset만큼 스킵 (델타 복사)
+                if (lastOffset > 0) {
+                    android.util.Log.i("CallAnalyzer", "Step 2: offset($lastOffset)만큼 스킵 중...")
+                    var skipped = 0L
+                    val skipBuffer = ByteArray(8192)
+                    while (skipped < lastOffset) {
+                        val toSkip = minOf(skipBuffer.size.toLong(), lastOffset - skipped).toInt()
+                        val actuallySkipped = inputStream.read(skipBuffer, 0, toSkip)
+                        if (actuallySkipped <= 0) {
+                            throw IllegalStateException("offset 스킵 실패: $skipped / $lastOffset")
                         }
+                        skipped += actuallySkipped
                     }
+                    android.util.Log.i("CallAnalyzer", "Step 2: offset 스킵 완료: $skipped bytes")
                 }
-                android.util.Log.i("CallAnalyzer", "Step 2: 데이터 읽기 완료")
-            } catch (e: java.io.FileNotFoundException) {
-                android.util.Log.e("CallAnalyzer", "Step 2: FileNotFoundException 발생", e)
-                throw IllegalStateException("원본 파일을 열 수 없습니다 (파일이 존재하지 않거나 권한 문제): ${source.absolutePath}", e)
-            } catch (e: java.nio.file.AccessDeniedException) {
-                android.util.Log.e("CallAnalyzer", "Step 2: AccessDeniedException 발생", e)
-                throw IllegalStateException("원본 파일 접근이 거부되었습니다 (권한 문제): ${source.absolutePath}", e)
-            } catch (e: java.lang.SecurityException) {
-                android.util.Log.e("CallAnalyzer", "Step 2: SecurityException 발생", e)
-                throw IllegalStateException("원본 파일 접근 보안 예외 (권한이 필요합니다): ${source.absolutePath}", e)
-            } catch (e: Exception) {
-                android.util.Log.e("CallAnalyzer", "Step 2: 파일 읽기 중 예외 발생", e)
-                throw IllegalStateException("원본 파일 읽기 실패: ${e.message} (파일: ${source.absolutePath})", e)
+                
+                // 나머지 데이터 읽어서 쓰기
+                android.util.Log.i("CallAnalyzer", "Step 2: 오디오 데이터 복사 시작...")
+                val buffer = ByteArray(8192) // 8KB 버퍼
+                var totalRead = 0L
+                var bytesRead: Int
+                
+                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                    out.write(buffer, 0, bytesRead)
+                    totalRead += bytesRead
+                }
+                
+                android.util.Log.i("CallAnalyzer", "Step 2: 오디오 데이터 복사 완료 - $totalRead bytes")
+                
+                // 오프셋 업데이트
+                val newOffset = lastOffset + totalRead
+                sourcePathToOffset[key] = newOffset
+                android.util.Log.i("CallAnalyzer", "Step 2: 새 오프셋: $newOffset bytes")
             }
-
-            // 원자적 교체
-            Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷 파일 교체 시작")
-            if (snapshot.exists() && !snapshot.delete()) {
-                throw IllegalStateException("기존 스냅샷 파일을 삭제할 수 없습니다: ${snapshot.absolutePath}")
-            }
-            Log.i("REC-TEST", "[safeDeltaCopy] 임시 파일 이름 변경 시도: ${tmp.absolutePath} -> ${snapshot.absolutePath}")
-            if (!tmp.renameTo(snapshot)) {
-                throw IllegalStateException("임시 파일을 스냅샷으로 이름 변경할 수 없습니다: ${tmp.absolutePath} -> ${snapshot.absolutePath}")
-            }
-            Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷 파일 교체 완료")
-            
-            // 스냅샷 파일이 제대로 생성되었는지 확인
-            Log.i("REC-TEST", "[safeDeltaCopy] 스냅샷 최종 확인: exists=${snapshot.exists()}, isFile=${snapshot.isFile}, length=${snapshot.length()}")
-            if (!snapshot.exists() || !snapshot.isFile) {
-                throw IllegalStateException("스냅샷 파일이 생성되지 않았습니다: ${snapshot.absolutePath}")
-            }
-            
-            sourcePathToOffset[key] = srcLen
-            Log.i("REC-TEST", "[safeDeltaCopy] 완료 (새 오프셋: $srcLen)")
-        } catch (e: Exception) {
-            Log.e("REC-TEST", "[safeDeltaCopy] 예외 발생", e)
-            // 임시 파일 정리
-            if (tmp.exists()) {
-                tmp.delete()
-            }
-            // 예외를 다시 throw하여 호출측에서 처리
-            throw IllegalStateException("파일 복사 실패: ${e.message}", e)
-        }
+        } ?: throw IllegalStateException("InputStream을 열 수 없습니다: $fileUri")
+        
+        android.util.Log.i("CallAnalyzer", "========== copyAudioDataWithContentResolver 완료 ==========")
     }
-
-    private fun transferAll(from: FileChannel, to: FileChannel) {
-        var pos = 0L
-        val size = from.size()
-        while (pos < size) {
-            pos += from.transferTo(pos, size - pos, to)
+    
+    /**
+     * MediaStore에서 파일 URI 찾기
+     */
+    private fun findFileUri(contentResolver: ContentResolver, source: File): Uri? {
+        android.util.Log.i("CallAnalyzer", "Step 2: MediaStore 쿼리 시작 - 파일명: ${source.name}, 경로: ${source.absolutePath}")
+        
+        // 방법 1: 파일 경로로 찾기
+        try {
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.DATA,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.DATE_MODIFIED
+            )
+            
+            // 경로로 찾기 시도
+            var selection = "${MediaStore.Audio.Media.DATA} = ?"
+            var selectionArgs = arrayOf(source.absolutePath)
+            
+            var cursor = contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                null
+            )
+            
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    val id = it.getLong(it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
+                    val uri = Uri.withAppendedPath(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id.toString()
+                    )
+                    android.util.Log.i("CallAnalyzer", "Step 2: MediaStore에서 URI 찾음 (경로로): $uri")
+                    return uri
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CallAnalyzer", "Step 2: 경로로 URI 찾기 실패", e)
         }
+        
+        // 방법 2: 파일명으로 찾기 (최신 파일 우선)
+        try {
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.DATE_MODIFIED
+            )
+            val selection = "${MediaStore.Audio.Media.DISPLAY_NAME} = ?"
+            val selectionArgs = arrayOf(source.name)
+            
+            val cursor = contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                "${MediaStore.Audio.Media.DATE_MODIFIED} DESC" // 최신 파일 우선
+            )
+            
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    val id = it.getLong(it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
+                    val uri = Uri.withAppendedPath(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        id.toString()
+                    )
+                    android.util.Log.i("CallAnalyzer", "Step 2: MediaStore에서 URI 찾음 (파일명으로): $uri")
+                    return uri
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CallAnalyzer", "Step 2: 파일명으로 URI 찾기 실패", e)
+        }
+        
+        android.util.Log.w("CallAnalyzer", "Step 2: MediaStore에서 URI를 찾을 수 없음")
+        return null
+    }
+    
+    /**
+     * MediaStore에서 찾지 못할 때 직접 파일 접근으로 복사
+     * Android 10+에서도 일부 경우에는 직접 접근이 가능할 수 있음
+     */
+    private fun copyFileDirectly(
+        source: File,
+        snapshot: File,
+        lastOffset: Long
+    ) {
+        android.util.Log.i("CallAnalyzer", "========== copyFileDirectly 시작 ==========")
+        android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일: ${source.absolutePath}")
+        android.util.Log.i("CallAnalyzer", "Step 2: 스냅샷 파일: ${snapshot.absolutePath}")
+        android.util.Log.i("CallAnalyzer", "Step 2: 이전 오프셋: $lastOffset")
+        
+        val key = source.absolutePath
+        
+        try {
+            // 스냅샷 파일에 데이터 쓰기
+            val parentDir = snapshot.parentFile
+            if (parentDir != null && !parentDir.exists()) {
+                parentDir.mkdirs()
+            }
+            
+            // 기존 스냅샷이 있으면 이어서 쓰기, 없으면 새로 생성
+            val outputStream = if (snapshot.exists() && lastOffset > 0) {
+                android.util.Log.i("CallAnalyzer", "Step 2: 기존 스냅샷에 이어서 쓰기 (offset: $lastOffset)")
+                FileOutputStream(snapshot, true) // append mode
+            } else {
+                android.util.Log.i("CallAnalyzer", "Step 2: 새 스냅샷 파일 생성")
+                FileOutputStream(snapshot, false) // overwrite mode
+            }
+            
+            outputStream.use { out ->
+                // 직접 파일 읽기 시도
+                android.util.Log.i("CallAnalyzer", "Step 2: 직접 파일 읽기 시도...")
+                FileInputStream(source).use { inputStream ->
+                    // offset만큼 스킵 (델타 복사)
+                    if (lastOffset > 0) {
+                        android.util.Log.i("CallAnalyzer", "Step 2: offset($lastOffset)만큼 스킵 중...")
+                        var skipped = inputStream.skip(lastOffset)
+                        if (skipped < lastOffset) {
+                            // skip이 요청한 만큼 스킵하지 못한 경우 추가 스킵
+                            val remaining = lastOffset - skipped
+                            val skipBuffer = ByteArray(8192)
+                            var remainingSkipped = 0L
+                            while (remainingSkipped < remaining) {
+                                val toSkip = minOf(skipBuffer.size.toLong(), remaining - remainingSkipped).toInt()
+                                val actuallySkipped = inputStream.read(skipBuffer, 0, toSkip)
+                                if (actuallySkipped <= 0) {
+                                    throw IllegalStateException("offset 스킵 실패: ${skipped + remainingSkipped} / $lastOffset")
+                                }
+                                remainingSkipped += actuallySkipped
+                            }
+                            skipped += remainingSkipped
+                        }
+                        android.util.Log.i("CallAnalyzer", "Step 2: offset 스킵 완료: $skipped bytes")
+                    }
+                    
+                    // 나머지 데이터 읽어서 쓰기
+                    android.util.Log.i("CallAnalyzer", "Step 2: 오디오 데이터 복사 시작...")
+                    val buffer = ByteArray(8192) // 8KB 버퍼
+                    var totalRead = 0L
+                    var bytesRead: Int
+                    
+                    while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                        out.write(buffer, 0, bytesRead)
+                        totalRead += bytesRead
+                    }
+                    
+                    android.util.Log.i("CallAnalyzer", "Step 2: 오디오 데이터 복사 완료 - $totalRead bytes")
+                    
+                    // 오프셋 업데이트
+                    val newOffset = lastOffset + totalRead
+                    sourcePathToOffset[key] = newOffset
+                    android.util.Log.i("CallAnalyzer", "Step 2: 새 오프셋: $newOffset bytes")
+                }
+            }
+        } catch (e: java.io.FileNotFoundException) {
+            android.util.Log.e("CallAnalyzer", "Step 2: 직접 파일 접근 실패 - FileNotFoundException", e)
+            throw IllegalStateException("파일을 열 수 없습니다 (권한 문제일 수 있음): ${source.absolutePath}", e)
+        } catch (e: java.lang.SecurityException) {
+            android.util.Log.e("CallAnalyzer", "Step 2: 직접 파일 접근 실패 - SecurityException", e)
+            throw IllegalStateException("파일 접근 권한이 없습니다: ${source.absolutePath}", e)
+        } catch (e: Exception) {
+            android.util.Log.e("CallAnalyzer", "Step 2: 직접 파일 접근 실패", e)
+            throw IllegalStateException("파일 복사 실패: ${e.message} (파일: ${source.absolutePath})", e)
+        }
+        
+        android.util.Log.i("CallAnalyzer", "========== copyFileDirectly 완료 ==========")
     }
 }
-
-

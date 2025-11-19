@@ -78,58 +78,80 @@ object RecordingFinalizer {
      * 스냅샷 파일을 서버에 업로드하기 위해 사용
      */
     fun finalizeToM4a(source: File, outDir: File): File {
-        require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
-        if (!outDir.exists()) outDir.mkdirs()
-
-        val out = File(outDir, source.nameWithoutExtension + ".m4a")
-        
-        android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg M4A 변환 시작")
-        android.util.Log.i("CallAnalyzer", "Step 2: 입력: ${source.absolutePath} (${source.length()} bytes)")
-        android.util.Log.i("CallAnalyzer", "Step 2: 출력: ${out.absolutePath}")
-        
-        // FFmpeg로 m4a로 변환 (원본 형식과 무관하게)
-        val cmd = listOf(
-            "-y",
-            "-i", source.absolutePath,
-            "-c:a", "aac",  // AAC 코덱 사용
-            "-b:a", "128k",  // 비트레이트 설정
-            "-movflags", "+faststart",  // 스트리밍 최적화
-            out.absolutePath
-        )
-
-        // FFmpeg 실행 시도
-        val rc = try {
-            android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 명령어 실행 중...")
-            val resultCode = executeFFmpegCommand(cmd)
-            android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 반환 코드: $resultCode")
+        try {
+            android.util.Log.i("CallAnalyzer", "========== finalizeToM4a 시작 ==========")
+            android.util.Log.i("CallAnalyzer", "Step 2: 입력 파일 확인 - exists=${source.exists()}, isFile=${source.isFile}, path=${source.absolutePath}, size=${source.length()}")
             
-            // FFmpeg 성공 확인 (0이면 성공)
-            if (resultCode == 0) {
-                // 출력 파일이 생성되었는지 확인
-                if (out.exists() && out.length() > 0) {
-                    android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 성공 - M4A 파일 생성됨 (${out.length()} bytes)")
-                    resultCode
-                } else {
-                    android.util.Log.w("CallAnalyzer", "Step 2: FFmpeg 성공했지만 M4A 파일이 생성되지 않음")
-                    throw IllegalStateException("FFmpeg succeeded but M4A file not created")
+            require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
+            require(source.exists()) { "Source file does not exist: ${source.absolutePath}" }
+            require(source.length() > 0) { "Source file is empty: ${source.absolutePath}" }
+            
+            if (!outDir.exists()) {
+                android.util.Log.i("CallAnalyzer", "Step 2: 출력 디렉토리 생성 중: ${outDir.absolutePath}")
+                if (!outDir.mkdirs()) {
+                    throw IllegalStateException("출력 디렉토리를 생성할 수 없습니다: ${outDir.absolutePath}")
                 }
-            } else {
-                // FFmpeg 실패 (음수는 에러 코드)
-                android.util.Log.e("CallAnalyzer", "Step 2: FFmpeg 실패 - 반환 코드: $resultCode")
-                throw IllegalStateException("FFmpeg M4A conversion failed with return code: $resultCode")
             }
+
+            val out = File(outDir, source.nameWithoutExtension + "_snapshot.m4a")
+            
+            android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg M4A 변환 시작")
+            android.util.Log.i("CallAnalyzer", "Step 2: 입력: ${source.absolutePath} (${source.length()} bytes)")
+            android.util.Log.i("CallAnalyzer", "Step 2: 출력: ${out.absolutePath}")
+            
+            // FFmpeg로 m4a로 변환 (원본 형식과 무관하게)
+            val cmd = listOf(
+                "-y",
+                "-i", source.absolutePath,
+                "-c:a", "aac",  // AAC 코덱 사용
+                "-b:a", "128k",  // 비트레이트 설정
+                "-movflags", "+faststart",  // 스트리밍 최적화
+                out.absolutePath
+            )
+
+            // FFmpeg 실행 시도
+            val rc = try {
+                android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 명령어 실행 중...")
+                android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 명령어: ${cmd.joinToString(" ")}")
+                val resultCode = executeFFmpegCommand(cmd)
+                android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 반환 코드: $resultCode")
+                
+                // FFmpeg 성공 확인 (0이면 성공)
+                if (resultCode == 0) {
+                    // 출력 파일이 생성되었는지 확인
+                    if (out.exists() && out.length() > 0) {
+                        android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 성공 - M4A 파일 생성됨 (${out.length()} bytes)")
+                        resultCode
+                    } else {
+                        android.util.Log.w("CallAnalyzer", "Step 2: FFmpeg 성공했지만 M4A 파일이 생성되지 않음")
+                        throw IllegalStateException("FFmpeg succeeded but M4A file not created")
+                    }
+                } else {
+                    // FFmpeg 실패 (음수는 에러 코드)
+                    android.util.Log.e("CallAnalyzer", "Step 2: FFmpeg 실패 - 반환 코드: $resultCode")
+                    throw IllegalStateException("FFmpeg M4A conversion failed with return code: $resultCode")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("CallAnalyzer", "Step 2: FFmpeg M4A 변환 예외 발생", e)
+                android.util.Log.e("CallAnalyzer", "Step 2: FFmpeg 예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
+                e.printStackTrace()
+                throw IllegalStateException("M4A 변환 실패: ${e.message}", e)
+            }
+            
+            if (!out.exists()) {
+                android.util.Log.e("CallAnalyzer", "Step 2: M4A 파일이 생성되지 않음 - rc=$rc")
+                throw IllegalStateException("M4A file was not created. rc=$rc")
+            }
+            
+            android.util.Log.i("CallAnalyzer", "Step 2: M4A 변환 완료 - ${out.absolutePath} (${out.length()} bytes)")
+            android.util.Log.i("CallAnalyzer", "========== finalizeToM4a 완료 ==========")
+            return out
         } catch (e: Exception) {
-            android.util.Log.e("CallAnalyzer", "Step 2: FFmpeg M4A 변환 예외 발생", e)
-            throw IllegalStateException("M4A 변환 실패: ${e.message}", e)
+            android.util.Log.e("CallAnalyzer", "========== finalizeToM4a 전체 실패 ==========")
+            android.util.Log.e("CallAnalyzer", "예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
+            e.printStackTrace()
+            throw e
         }
-        
-        if (!out.exists()) {
-            android.util.Log.e("CallAnalyzer", "Step 2: M4A 파일이 생성되지 않음 - rc=$rc")
-            throw IllegalStateException("M4A file was not created. rc=$rc")
-        }
-        
-        android.util.Log.i("CallAnalyzer", "Step 2: M4A 변환 완료 - ${out.absolutePath} (${out.length()} bytes)")
-        return out
     }
 
     fun finalizeToM4a(sourcePath: String, outDir: File): File =

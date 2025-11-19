@@ -76,7 +76,7 @@ private suspend fun testRecordingRecovery(context: android.content.Context) {
         
         runCatching {
             // 복구 실행
-            val out = RecordingSnapshotter.snapshotAndFinalize(broken, dir, dir)
+            val out = RecordingSnapshotter.snapshotAndFinalize(broken, dir, dir, context)
             
             Log.i("REC-TEST", "=== 복구 완료 ===")
             Log.i("REC-TEST", "출력 파일: ${out.absolutePath}")
