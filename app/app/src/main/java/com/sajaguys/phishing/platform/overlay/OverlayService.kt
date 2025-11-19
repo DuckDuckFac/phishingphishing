@@ -11,6 +11,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.sajaguys.phishing.MainActivity
 import com.sajaguys.phishing.core.settings.SettingsManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -25,6 +27,13 @@ import javax.inject.Inject
 class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var overlayView: View? = null
+    private var checkVisibilityHandler: android.os.Handler? = null
+    private val checkVisibilityRunnable = object : Runnable {
+        override fun run() {
+            checkAndUpdateOverlayVisibility()
+            checkVisibilityHandler?.postDelayed(this, 500) // 0.5초마다 체크
+        }
+    }
     
     @Inject
     lateinit var settingsManager: SettingsManager
@@ -41,6 +50,10 @@ class OverlayService : Service() {
                 return
             }
             
+            // MainActivity 가시성 체크를 위한 Handler 시작
+            checkVisibilityHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            checkVisibilityHandler?.post(checkVisibilityRunnable)
+            
             showOverlay()
         } catch (e: Exception) {
             android.util.Log.e("OverlayService", "onCreate 실패", e)
@@ -52,6 +65,21 @@ class OverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) {
             android.util.Log.w("OverlayService", "Overlay permission not granted")
             stopSelf()
+            return
+        }
+
+        // MainActivity가 실제로 화면에 보이고 있는지 확인
+        // ProcessLifecycleOwner는 너무 느슨함 (STARTED는 백그라운드에서도 true일 수 있음)
+        val processState = ProcessLifecycleOwner.get().lifecycle.currentState
+        val isMainActivityVisible = MainActivity.isActivityVisible
+        
+        android.util.Log.d("OverlayService", 
+            "ProcessLifecycle state: $processState, MainActivity visible: $isMainActivityVisible")
+        
+        if (isMainActivityVisible) {
+            android.util.Log.d("OverlayService", "MainActivity is visible, skipping overlay creation")
+            // MainActivity가 보이면 오버레이를 생성하지 않음
+            // 하지만 서비스는 계속 실행하여 MainActivity가 숨겨지면 오버레이를 다시 표시할 수 있도록 함
             return
         }
 
@@ -85,6 +113,9 @@ class OverlayService : Service() {
 
             // 2. 클릭 시 실시간 통화 분석 화면으로 이동
             overlayView?.setOnClickListener {
+                android.util.Log.d("OverlayService", "Overlay clicked, starting MainActivity")
+                // 오버레이 클릭 시 MainActivity로 이동하면 자동으로 오버레이가 숨겨짐
+                // (MainActivity.isActivityVisible이 true가 되므로)
                 val intent = Intent(this, MainActivity::class.java).apply {
                     addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -122,8 +153,44 @@ class OverlayService : Service() {
         }
     }
 
+    /**
+     * MainActivity의 가시성 상태를 체크하고 오버레이를 업데이트
+     */
+    private fun checkAndUpdateOverlayVisibility() {
+        val isMainActivityVisible = MainActivity.isActivityVisible
+        
+        if (isMainActivityVisible && overlayView != null) {
+            // MainActivity가 보이면 오버레이 숨기기
+            android.util.Log.d("OverlayService", "MainActivity became visible, hiding overlay")
+            hideOverlay()
+        } else if (!isMainActivityVisible && overlayView == null) {
+            // MainActivity가 보이지 않고 오버레이가 없으면 다시 표시
+            android.util.Log.d("OverlayService", "MainActivity not visible, showing overlay")
+            showOverlay()
+        }
+    }
+    
+    /**
+     * 오버레이를 숨김
+     */
+    private fun hideOverlay() {
+        overlayView?.let { view ->
+            try {
+                windowManager.removeView(view)
+                android.util.Log.d("OverlayService", "Overlay hidden")
+            } catch (e: Exception) {
+                android.util.Log.e("OverlayService", "Failed to hide overlay: ${e.message}", e)
+            }
+            overlayView = null // null로 설정하여 다시 표시할 수 있도록 함
+        }
+    }
+    
     override fun onDestroy() {
         super.onDestroy()
+        // Handler 정리
+        checkVisibilityHandler?.removeCallbacks(checkVisibilityRunnable)
+        checkVisibilityHandler = null
+        
         overlayView?.let { view ->
             try {
                 windowManager.removeView(view)
