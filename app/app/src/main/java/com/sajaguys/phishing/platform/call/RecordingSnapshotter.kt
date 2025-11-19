@@ -1,31 +1,24 @@
 package com.sajaguys.phishing.platform.call
 
-import android.content.ContentResolver
 import android.content.Context
-import android.media.MediaScannerConnection
-import android.net.Uri
+import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.MediaStore
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.util.Log
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.io.InputStream
 import java.io.RandomAccessFile
-import java.nio.channels.FileChannel
 
 /**
  * 통화 중 "열려있는" 원본 녹음 파일을 안전하게 스냅샷 복사하여,
  * 현재 시점까지의 바이트만으로 재생 가능한 완성본을 생성한다.
  * 
- * 파일 접근 전략 (우리 프로젝트 방식):
- * 1. 직접 파일 접근 우선 시도 (FileInputStream)
- *    - 녹음 앱이 파일을 생성한 직후에는 MediaStore에 등록되지 않을 수 있음
- *    - 직접 접근이 가능한 경우가 많으므로 우선 시도
- * 2. 직접 접근 실패 시 MediaStore URI 사용 (ContentResolver)
- *    - 권한 거부(EACCES) 등으로 직접 접근이 불가능한 경우 폴백
- * 3. 모든 방법 실패 시 기존 스냅샷 재사용
- *    - 예외를 잡아 처리하고, 스냅샷이 있으면 재사용하여 안정성 향상
+ * 파일 접근 전략:
+ * - FileInputStream(source)로 직접 파일을 읽는 방식만 사용
+ * - MediaStore URI나 ContentResolver를 사용하지 않음
+ * - Android 10+ Scoped Storage에서도 FileInputStream은 권한 문제가 덜 발생
  */
 object RecordingSnapshotter {
 
@@ -42,7 +35,7 @@ object RecordingSnapshotter {
             android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일 확인 - exists=${source.exists()}, isFile=${source.isFile}, path=${source.absolutePath}")
             
             require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
-            require(context != null) { "Context is required for ContentResolver access" }
+            require(context != null) { "Context is required" }
             
             if (!workDir.exists()) {
                 android.util.Log.i("CallAnalyzer", "Step 2: 작업 디렉토리 생성 중: ${workDir.absolutePath}")
@@ -157,9 +150,8 @@ object RecordingSnapshotter {
 
     /**
      * 오디오 데이터를 직접 읽어서 스냅샷 파일에 저장
-     * 우리 프로젝트 방식: 직접 파일 접근을 우선 시도하고, 실패 시 MediaStore 사용
-     * - 녹음 앱이 파일을 생성한 직후에는 MediaStore에 등록되지 않을 수 있음
-     * - 직접 접근이 가능한 경우가 많으므로 우선 시도
+     * FileInputStream(source)로 직접 파일을 읽는 방식만 사용
+     * MediaStore URI나 ContentResolver를 사용하지 않음
      */
     private fun copyAudioDataWithContentResolver(
         context: Context,
@@ -173,377 +165,51 @@ object RecordingSnapshotter {
         val key = source.absolutePath
         val lastOffset = sourcePathToOffset[key] ?: 0L
         
-        // 1. 직접 파일 접근을 우선 시도 (우리 프로젝트 방식)
-        // 녹음 앱이 파일을 생성한 직후에는 MediaStore에 등록되지 않을 수 있으므로
-        // 직접 접근이 더 안정적으로 동작할 수 있음
-        try {
-            android.util.Log.i("CallAnalyzer", "Step 2: 직접 파일 접근 시도 (우선)...")
-            copyFileDirectly(source, snapshot, lastOffset)
-            android.util.Log.i("CallAnalyzer", "========== copyAudioDataWithContentResolver 완료 (직접 접근 성공) ==========")
-            return
-        } catch (e: java.io.FileNotFoundException) {
-            android.util.Log.w("CallAnalyzer", "Step 2: 직접 파일 접근 실패 - FileNotFoundException, MediaStore 시도", e)
-            // 직접 접근 실패 시 MediaStore로 폴백
-        } catch (e: java.lang.SecurityException) {
-            android.util.Log.w("CallAnalyzer", "Step 2: 직접 파일 접근 실패 - SecurityException (권한 거부), MediaStore 시도", e)
-            // 권한 거부 시 MediaStore로 폴백
-        } catch (e: Exception) {
-            // copyFileDirectly에서 래핑된 예외도 처리
-            // 원본 예외(cause)를 확인하여 권한 오류인지 판단
-            val isPermissionError = when {
-                // 원본 예외가 FileNotFoundException이거나 SecurityException인 경우
-                e.cause is java.io.FileNotFoundException -> true
-                e.cause is java.lang.SecurityException -> true
-                // 메시지에 권한 관련 키워드가 포함된 경우
-                e.message?.contains("Permission denied", ignoreCase = true) == true -> true
-                e.message?.contains("EACCES", ignoreCase = true) == true -> true
-                e.message?.contains("권한", ignoreCase = true) == true -> true
-                // 원본 예외의 메시지 확인
-                e.cause?.message?.contains("Permission denied", ignoreCase = true) == true -> true
-                e.cause?.message?.contains("EACCES", ignoreCase = true) == true -> true
-                else -> false
-            }
-            
-            if (isPermissionError) {
-                android.util.Log.w("CallAnalyzer", "Step 2: 직접 파일 접근 실패 - 권한 오류 (원본: ${e.cause?.javaClass?.simpleName}), MediaStore 시도", e)
-                // 권한 오류 시 MediaStore로 폴백
-            } else {
-                // 기타 예외는 기존 스냅샷이 있으면 재사용, 없으면 예외 전파
-                android.util.Log.e("CallAnalyzer", "Step 2: 직접 파일 접근 실패 - 기타 예외", e)
-                if (snapshot.exists() && snapshot.length() > 0) {
-                    android.util.Log.w("CallAnalyzer", "Step 2: 기존 스냅샷 재사용 (${snapshot.length()} bytes)")
-                    return
-                }
-                throw IllegalStateException("파일 복사 실패: ${e.message} (파일: ${source.absolutePath})", e)
-            }
+        // 권한 확인
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            android.Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            android.Manifest.permission.READ_EXTERNAL_STORAGE
         }
+        val hasPermission = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
         
-        // 2. 직접 접근 실패 시 MediaStore를 통한 접근 시도
-        android.util.Log.i("CallAnalyzer", "Step 2: MediaStore를 통한 접근 시도...")
-        val contentResolver = context.contentResolver
+        android.util.Log.i("CallAnalyzer", "Step 2: 권한 확인 - $permission = $hasPermission")
         
-        // MediaStore에 파일이 등록되지 않았을 수 있으므로 강제로 등록 시도
-        android.util.Log.i("CallAnalyzer", "Step 2: MediaStore에 파일 등록 시도...")
-        val mediaId = scanFileToMediaStore(context, source)
-        
-        // MediaStore 등록 후 직접 파일 접근 재시도 (가장 간단하고 효과적)
-        // MediaStore 등록 후에는 직접 접근이 가능할 수 있음
-        android.util.Log.i("CallAnalyzer", "Step 2: MediaStore 등록 후 직접 파일 접근 재시도...")
-        try {
-            copyFileDirectly(source, snapshot, lastOffset)
-            android.util.Log.i("CallAnalyzer", "========== copyAudioDataWithContentResolver 완료 (MediaStore 등록 후 직접 접근 성공) ==========")
-            return
-        } catch (e: Exception) {
-            android.util.Log.w("CallAnalyzer", "Step 2: MediaStore 등록 후 직접 파일 접근도 실패, MediaStore URI 시도", e)
-        }
-        
-        // 직접 접근 실패 시 MediaStore URI 사용 (최후의 수단)
-        var fileUri: Uri? = null
-        
-        // 방법 1: MediaScannerConnection에서 받은 ID로 URI 구성
-        if (mediaId != null) {
-            try {
-                // external_primary를 사용 (로그에서 확인한 URI 형식)
-                // content://media/external_primary/audio/media/{id}
-                fileUri = Uri.parse("content://media/external_primary/audio/media/${mediaId}")
-                android.util.Log.i("CallAnalyzer", "Step 2: ID로 URI 구성 (external_primary): $fileUri")
-                
-                // URI가 유효한지 확인 (openInputStream 시도)
-                try {
-                    contentResolver.openInputStream(fileUri)?.use {
-                        android.util.Log.i("CallAnalyzer", "Step 2: ID로 구성한 URI 유효함")
-                    } ?: run {
-                        android.util.Log.w("CallAnalyzer", "Step 2: ID로 구성한 URI에서 InputStream을 열 수 없음, 파일명으로 재시도")
-                        fileUri = null
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.w("CallAnalyzer", "Step 2: ID로 구성한 URI 접근 실패, 파일명으로 재시도", e)
-                    fileUri = null
-                }
-            } catch (e: Exception) {
-                android.util.Log.w("CallAnalyzer", "Step 2: ID로 URI 구성 실패", e)
-                fileUri = null
-            }
-        }
-        
-        // 방법 2: 파일 경로/이름으로 쿼리 (재시도 포함)
-        if (fileUri == null) {
-            fileUri = findFileUri(contentResolver, source)
-            var retryCount = 0
-            val maxRetries = 3
-            val retryDelayMs = 500L
+        if (!hasPermission) {
+            val permName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) "READ_MEDIA_AUDIO" else "READ_EXTERNAL_STORAGE"
+            val errorMsg = "파일 접근 권한이 없습니다: $permName\n" +
+                    "Android 10+에서는 다른 앱이 생성한 파일에 직접 접근하려면 이 권한이 필요합니다.\n" +
+                    "앱 설정에서 권한을 허용해주세요.\n" +
+                    "파일: ${source.absolutePath}"
+            android.util.Log.e("CallAnalyzer", "Step 2: $errorMsg")
             
-            while (fileUri == null && retryCount < maxRetries) {
-                android.util.Log.w("CallAnalyzer", "Step 2: MediaStore에서 URI를 찾을 수 없음 (재시도 ${retryCount + 1}/$maxRetries)")
-                Thread.sleep(retryDelayMs)
-                fileUri = findFileUri(contentResolver, source)
-                retryCount++
-            }
-        }
-        
-        if (fileUri == null) {
-            android.util.Log.w("CallAnalyzer", "Step 2: MediaStore에서 URI를 찾을 수 없음 (모든 재시도 실패)")
-            // MediaStore에서도 찾지 못한 경우, 기존 스냅샷이 있으면 재사용
-            if (snapshot.exists() && snapshot.length() > 0) {
-                android.util.Log.w("CallAnalyzer", "Step 2: 기존 스냅샷 재사용 (${snapshot.length()} bytes)")
-                return
-            }
-            throw IllegalStateException("파일을 찾을 수 없습니다 (MediaStore 등록되지 않음): ${source.absolutePath}")
-        }
-        
-        android.util.Log.i("CallAnalyzer", "Step 2: 파일 URI 찾음: $fileUri")
-        
-        // 3. ContentResolver로 오디오 데이터 읽기
-        // SecurityException 발생 시 다시 직접 파일 접근 시도 (MediaStore 등록 후 권한이 생길 수 있음)
-        try {
-            android.util.Log.i("CallAnalyzer", "Step 2: ContentResolver.openInputStream 호출 중...")
-            val inputStream = contentResolver.openInputStream(fileUri)
-            
-            if (inputStream == null) {
-                android.util.Log.w("CallAnalyzer", "Step 2: InputStream이 null, 직접 파일 접근 재시도...")
-                // MediaStore 등록 후에는 직접 접근이 가능할 수 있으므로 재시도
-                try {
-                    copyFileDirectly(source, snapshot, lastOffset)
-                    android.util.Log.i("CallAnalyzer", "========== copyAudioDataWithContentResolver 완료 (직접 접근 재시도 성공) ==========")
-                    return
-                } catch (e2: Exception) {
-                    android.util.Log.e("CallAnalyzer", "Step 2: 직접 파일 접근 재시도도 실패", e2)
-                    // 기존 스냅샷이 있으면 재사용
-                    if (snapshot.exists() && snapshot.length() > 0) {
-                        android.util.Log.w("CallAnalyzer", "Step 2: 모든 방법 실패했지만 기존 스냅샷 재사용 (${snapshot.length()} bytes)")
-                        return
-                    }
-                    throw IllegalStateException("InputStream을 열 수 없습니다: $fileUri")
-                }
-            }
-            
-            inputStream.use { stream ->
-                android.util.Log.i("CallAnalyzer", "Step 2: InputStream 획득 성공")
-                
-                // 스냅샷 파일에 데이터 쓰기
-                val parentDir = snapshot.parentFile
-                if (parentDir != null && !parentDir.exists()) {
-                    parentDir.mkdirs()
-                }
-                
-                // 기존 스냅샷이 있으면 이어서 쓰기, 없으면 새로 생성
-                val outputStream = if (snapshot.exists() && lastOffset > 0) {
-                    android.util.Log.i("CallAnalyzer", "Step 2: 기존 스냅샷에 이어서 쓰기 (offset: $lastOffset)")
-                    FileOutputStream(snapshot, true) // append mode
-                } else {
-                    android.util.Log.i("CallAnalyzer", "Step 2: 새 스냅샷 파일 생성")
-                    FileOutputStream(snapshot, false) // overwrite mode
-                }
-                
-                outputStream.use { out ->
-                    // offset만큼 스킵 (델타 복사)
-                    if (lastOffset > 0) {
-                        android.util.Log.i("CallAnalyzer", "Step 2: offset($lastOffset)만큼 스킵 중...")
-                        var skipped = 0L
-                        val skipBuffer = ByteArray(8192)
-                        while (skipped < lastOffset) {
-                            val toSkip = minOf(skipBuffer.size.toLong(), lastOffset - skipped).toInt()
-                            val actuallySkipped = stream.read(skipBuffer, 0, toSkip)
-                            if (actuallySkipped <= 0) {
-                                throw IllegalStateException("offset 스킵 실패: $skipped / $lastOffset")
-                            }
-                            skipped += actuallySkipped
-                        }
-                        android.util.Log.i("CallAnalyzer", "Step 2: offset 스킵 완료: $skipped bytes")
-                    }
-                    
-                    // 나머지 데이터 읽어서 쓰기
-                    android.util.Log.i("CallAnalyzer", "Step 2: 오디오 데이터 복사 시작...")
-                    val buffer = ByteArray(8192) // 8KB 버퍼
-                    var totalRead = 0L
-                    var bytesRead: Int
-                    
-                    while (stream.read(buffer).also { bytesRead = it } != -1) {
-                        out.write(buffer, 0, bytesRead)
-                        totalRead += bytesRead
-                    }
-                    
-                    android.util.Log.i("CallAnalyzer", "Step 2: 오디오 데이터 복사 완료 - $totalRead bytes")
-                    
-                    // 오프셋 업데이트
-                    val newOffset = lastOffset + totalRead
-                    sourcePathToOffset[key] = newOffset
-                    android.util.Log.i("CallAnalyzer", "Step 2: 새 오프셋: $newOffset bytes")
-                }
-            }
-            
-            android.util.Log.i("CallAnalyzer", "========== copyAudioDataWithContentResolver 완료 (MediaStore 사용) ==========")
-        } catch (e: java.lang.SecurityException) {
-            android.util.Log.w("CallAnalyzer", "Step 2: MediaStore URI 접근 권한 없음 - SecurityException, 다시 직접 파일 접근 시도", e)
-            // MediaStore 등록 후에는 직접 접근이 가능할 수 있으므로 재시도
-            try {
-                android.util.Log.i("CallAnalyzer", "Step 2: MediaStore 등록 후 직접 파일 접근 재시도...")
-                copyFileDirectly(source, snapshot, lastOffset)
-                android.util.Log.i("CallAnalyzer", "========== copyAudioDataWithContentResolver 완료 (직접 접근 재시도 성공) ==========")
-                return
-            } catch (e2: Exception) {
-                android.util.Log.e("CallAnalyzer", "Step 2: 직접 파일 접근 재시도도 실패", e2)
-                // 기존 스냅샷이 있으면 재사용
-                if (snapshot.exists() && snapshot.length() > 0) {
-                    android.util.Log.w("CallAnalyzer", "Step 2: 모든 방법 실패했지만 기존 스냅샷 재사용 (${snapshot.length()} bytes)")
-                    return
-                }
-                throw IllegalStateException("파일을 읽을 수 없습니다 (MediaStore URI 권한 없음): $fileUri", e)
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("CallAnalyzer", "Step 2: ContentResolver.openInputStream 실패", e)
             // 기존 스냅샷이 있으면 재사용
             if (snapshot.exists() && snapshot.length() > 0) {
-                android.util.Log.w("CallAnalyzer", "Step 2: InputStream을 열 수 없지만 기존 스냅샷 재사용 (${snapshot.length()} bytes)")
+                android.util.Log.w("CallAnalyzer", "Step 2: 권한 없지만 기존 스냅샷 재사용 (${snapshot.length()} bytes)")
                 return
             }
-            throw IllegalStateException("InputStream을 열 수 없습니다: $fileUri", e)
+            throw IllegalStateException(errorMsg)
         }
-    }
-    
-    /**
-     * MediaStore에 파일을 강제로 등록
-     * 녹음 앱이 파일을 생성한 직후에는 MediaStore에 등록되지 않을 수 있으므로
-     * MediaScannerConnection을 사용하여 강제로 등록 시도
-     * @return MediaStore URI의 ID (등록 성공 시), null (등록 실패 시)
-     * 주의: MediaScannerConnection에서 받은 URI는 권한이 없을 수 있으므로
-     * ID만 추출해서 ContentResolver로 직접 쿼리하여 권한이 있는 URI를 얻어야 함
-     */
-    private fun scanFileToMediaStore(context: Context, source: File): Long? {
+        
+        // FileInputStream(source)로 직접 파일 읽기만 사용
         try {
-            android.util.Log.i("CallAnalyzer", "Step 2: MediaScannerConnection.scanFile 호출 - ${source.absolutePath}")
-            
-            // MediaScannerConnection을 사용하여 파일을 MediaStore에 등록
-            var scanCompleted = false
-            var mediaId: Long? = null
-            val callback = MediaScannerConnection.OnScanCompletedListener { path, uri ->
-                scanCompleted = true
-                if (uri != null) {
-                    // URI에서 ID 추출: content://media/external_primary/audio/media/1000000278
-                    try {
-                        val segments = uri.pathSegments
-                        if (segments.size >= 2 && segments[segments.size - 2] == "media") {
-                            mediaId = segments.lastOrNull()?.toLongOrNull()
-                            android.util.Log.i("CallAnalyzer", "Step 2: MediaStore 등록 완료 - URI: $uri, ID: $mediaId")
-                        } else {
-                            android.util.Log.w("CallAnalyzer", "Step 2: MediaStore 등록 완료했지만 URI 형식이 예상과 다름: $uri")
-                        }
-                    } catch (e: Exception) {
-                        android.util.Log.w("CallAnalyzer", "Step 2: URI에서 ID 추출 실패", e)
-                    }
-                } else {
-                    android.util.Log.w("CallAnalyzer", "Step 2: MediaStore 등록 완료했지만 URI를 받지 못함")
-                }
-            }
-            
-            // 정적 메서드 사용 (더 간단하고 안전함)
-            MediaScannerConnection.scanFile(context, arrayOf(source.absolutePath), arrayOf("audio/m4a"), callback)
-            android.util.Log.i("CallAnalyzer", "Step 2: MediaScannerConnection.scanFile 호출 완료")
-            
-            // 스캔 완료 대기 (최대 2초)
-            var waitCount = 0
-            while (!scanCompleted && waitCount < 20) {
-                Thread.sleep(100)
-                waitCount++
-            }
-            
-            return mediaId
+            android.util.Log.i("CallAnalyzer", "Step 2: FileInputStream으로 직접 파일 접근 시도...")
+            copyFileDirectly(source, snapshot, lastOffset)
+            android.util.Log.i("CallAnalyzer", "========== copyAudioDataWithContentResolver 완료 ==========")
         } catch (e: Exception) {
-            android.util.Log.w("CallAnalyzer", "Step 2: MediaStore 등록 시도 중 예외 발생", e)
-            // 예외가 발생해도 계속 진행 (MediaStore 쿼리는 시도)
-            return null
+            android.util.Log.e("CallAnalyzer", "Step 2: 직접 파일 접근 실패", e)
+            // 기존 스냅샷이 있으면 재사용
+            if (snapshot.exists() && snapshot.length() > 0) {
+                android.util.Log.w("CallAnalyzer", "Step 2: 파일 접근 실패했지만 기존 스냅샷 재사용 (${snapshot.length()} bytes)")
+                return
+            }
+            throw IllegalStateException("파일 복사 실패: ${e.message} (파일: ${source.absolutePath})", e)
         }
     }
-    
     /**
-     * MediaStore에서 파일 URI 찾기
-     */
-    private fun findFileUri(contentResolver: ContentResolver, source: File): Uri? {
-        android.util.Log.i("CallAnalyzer", "Step 2: MediaStore 쿼리 시작 - 파일명: ${source.name}, 경로: ${source.absolutePath}")
-        
-        // 방법 1: 파일 경로로 찾기 (Android 10+에서는 DATA 컬럼 접근이 제한될 수 있음)
-        // Android 10 (API 29) 이상에서는 DATA 컬럼 접근이 제한되므로 선택적으로 시도
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            try {
-                val projection = arrayOf(
-                    MediaStore.Audio.Media._ID,
-                    MediaStore.Audio.Media.DATA,
-                    MediaStore.Audio.Media.DISPLAY_NAME,
-                    MediaStore.Audio.Media.DATE_MODIFIED
-                )
-                
-                // 경로로 찾기 시도
-                var selection = "${MediaStore.Audio.Media.DATA} = ?"
-                var selectionArgs = arrayOf(source.absolutePath)
-                
-                var cursor = contentResolver.query(
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    projection,
-                    selection,
-                    selectionArgs,
-                    null
-                )
-                
-                cursor?.use {
-                    if (it.moveToFirst()) {
-                        val id = it.getLong(it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
-                        val uri = Uri.withAppendedPath(
-                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                            id.toString()
-                        )
-                        android.util.Log.i("CallAnalyzer", "Step 2: MediaStore에서 URI 찾음 (경로로): $uri")
-                        return uri
-                    }
-                }
-            } catch (e: Exception) {
-                android.util.Log.w("CallAnalyzer", "Step 2: 경로로 URI 찾기 실패", e)
-            }
-        } else {
-            android.util.Log.d("CallAnalyzer", "Step 2: Android 10+에서는 DATA 컬럼 접근 제한, 파일명으로만 찾기")
-        }
-        
-        // 방법 2: 파일명으로 찾기 (최신 파일 우선)
-        try {
-            val projection = arrayOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.DISPLAY_NAME,
-                MediaStore.Audio.Media.DATE_MODIFIED
-            )
-            val selection = "${MediaStore.Audio.Media.DISPLAY_NAME} = ?"
-            val selectionArgs = arrayOf(source.name)
-            
-            val cursor = contentResolver.query(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                selection,
-                selectionArgs,
-                "${MediaStore.Audio.Media.DATE_MODIFIED} DESC" // 최신 파일 우선
-            )
-            
-            cursor?.use {
-                if (it.moveToFirst()) {
-                    val id = it.getLong(it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
-                    val uri = Uri.withAppendedPath(
-                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                        id.toString()
-                    )
-                    android.util.Log.i("CallAnalyzer", "Step 2: MediaStore에서 URI 찾음 (파일명으로): $uri")
-                    return uri
-                }
-            }
-        } catch (e: Exception) {
-            android.util.Log.w("CallAnalyzer", "Step 2: 파일명으로 URI 찾기 실패", e)
-        }
-        
-        android.util.Log.w("CallAnalyzer", "Step 2: MediaStore에서 URI를 찾을 수 없음")
-        return null
-    }
-    
-    /**
-     * 직접 파일 접근으로 복사 (우리 프로젝트 방식)
-     * FileInputStream을 사용하여 직접 접근 시도
-     * Android 10+에서도 일부 경우에는 직접 접근이 가능할 수 있음
-     * 권한 오류 발생 시 상위 함수에서 MediaStore로 폴백
+     * 직접 파일 접근으로 복사
+     * Android 10+ Scoped Storage: FileInputStream 사용 (RandomAccessFile보다 권한 문제가 덜 발생)
+     * MediaStore URI나 ContentResolver를 사용하지 않고 FileInputStream(source)로 직접 파일 읽기
      */
     private fun copyFileDirectly(
         source: File,
@@ -557,60 +223,53 @@ object RecordingSnapshotter {
         
         val key = source.absolutePath
         
-        try {
-            // 스냅샷 파일에 데이터 쓰기
+        // 스냅샷 파일 디렉토리 생성
             val parentDir = snapshot.parentFile
             if (parentDir != null && !parentDir.exists()) {
                 parentDir.mkdirs()
             }
             
-            // 기존 스냅샷이 있으면 이어서 쓰기, 없으면 새로 생성
-            val outputStream = if (snapshot.exists() && lastOffset > 0) {
-                android.util.Log.i("CallAnalyzer", "Step 2: 기존 스냅샷에 이어서 쓰기 (offset: $lastOffset)")
-                FileOutputStream(snapshot, true) // append mode
-            } else {
-                android.util.Log.i("CallAnalyzer", "Step 2: 새 스냅샷 파일 생성")
-                FileOutputStream(snapshot, false) // overwrite mode
-            }
-            
-            outputStream.use { out ->
-                // 직접 파일 읽기 시도
-                android.util.Log.i("CallAnalyzer", "Step 2: 직접 파일 읽기 시도...")
-                FileInputStream(source).use { inputStream ->
-                    // offset만큼 스킵 (델타 복사)
+        // 원본 파일 크기 확인
+        val srcLen = try {
+            source.length()
+        } catch (e: Exception) {
+            android.util.Log.w("CallAnalyzer", "Step 2: 원본 파일 크기 확인 실패", e)
+            throw IllegalStateException("원본 파일 크기를 확인할 수 없습니다: ${source.absolutePath}", e)
+        }
+        android.util.Log.i("CallAnalyzer", "Step 2: 원본 파일 크기: $srcLen bytes")
+        
+        // Android 10+ Scoped Storage: FileInputStream 사용 (RandomAccessFile보다 권한 문제가 덜 발생)
+        try {
+            FileInputStream(source).use { input ->
+                RandomAccessFile(snapshot, "rw").channel.use { out ->
+                    // 오프셋만큼 건너뛰기
                     if (lastOffset > 0) {
-                        android.util.Log.i("CallAnalyzer", "Step 2: offset($lastOffset)만큼 스킵 중...")
-                        var skipped = inputStream.skip(lastOffset)
+                        android.util.Log.i("CallAnalyzer", "Step 2: 오프셋($lastOffset)만큼 건너뛰기 중...")
+                        val skipped = input.skip(lastOffset)
                         if (skipped < lastOffset) {
-                            // skip이 요청한 만큼 스킵하지 못한 경우 추가 스킵
-                            val remaining = lastOffset - skipped
-                            val skipBuffer = ByteArray(8192)
-                            var remainingSkipped = 0L
-                            while (remainingSkipped < remaining) {
-                                val toSkip = minOf(skipBuffer.size.toLong(), remaining - remainingSkipped).toInt()
-                                val actuallySkipped = inputStream.read(skipBuffer, 0, toSkip)
-                                if (actuallySkipped <= 0) {
-                                    throw IllegalStateException("offset 스킵 실패: ${skipped + remainingSkipped} / $lastOffset")
-                                }
-                                remainingSkipped += actuallySkipped
-                            }
-                            skipped += remainingSkipped
+                            throw IllegalStateException("파일 오프셋 건너뛰기 실패: $skipped / $lastOffset bytes")
                         }
-                        android.util.Log.i("CallAnalyzer", "Step 2: offset 스킵 완료: $skipped bytes")
+                        android.util.Log.i("CallAnalyzer", "Step 2: 오프셋 건너뛰기 완료: $skipped bytes")
                     }
                     
-                    // 나머지 데이터 읽어서 쓰기
-                    android.util.Log.i("CallAnalyzer", "Step 2: 오디오 데이터 복사 시작...")
-                    val buffer = ByteArray(8192) // 8KB 버퍼
-                    var totalRead = 0L
-                    var bytesRead: Int
+                    // 출력 위치를 파일 끝으로 설정
+                    out.position(out.size())
                     
-                    while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                        out.write(buffer, 0, bytesRead)
+                    // 나머지 데이터 복사
+                    val buffer = ByteArray(8192)
+                    var totalRead = 0L
+                    var bytesRead = 0
+                    while (totalRead < srcLen - lastOffset) {
+                        bytesRead = input.read(buffer)
+                        if (bytesRead == -1) break
+                        out.write(java.nio.ByteBuffer.wrap(buffer, 0, bytesRead))
                         totalRead += bytesRead
                     }
                     
-                    android.util.Log.i("CallAnalyzer", "Step 2: 오디오 데이터 복사 완료 - $totalRead bytes")
+                    android.util.Log.i("CallAnalyzer", "Step 2: 전송 완료: $totalRead bytes / 필요: ${srcLen - lastOffset} bytes")
+                    if (totalRead < srcLen - lastOffset) {
+                        throw IllegalStateException("파일 복사가 완료되지 않았습니다. 전송됨: $totalRead / 필요: ${srcLen - lastOffset}")
+                    }
                     
                     // 오프셋 업데이트
                     val newOffset = lastOffset + totalRead
@@ -619,14 +278,36 @@ object RecordingSnapshotter {
                 }
             }
         } catch (e: java.io.FileNotFoundException) {
-            android.util.Log.e("CallAnalyzer", "Step 2: 직접 파일 접근 실패 - FileNotFoundException", e)
-            throw IllegalStateException("파일을 열 수 없습니다 (권한 문제일 수 있음): ${source.absolutePath}", e)
+            android.util.Log.e("CallAnalyzer", "Step 2: FileInputStream 생성 실패 - FileNotFoundException", e)
+            val errorMsg = if (e.message?.contains("EACCES") == true || e.message?.contains("Permission denied") == true) {
+                "파일 접근 권한이 없습니다. Android 10+에서는 다른 앱이 생성한 파일에 직접 접근할 수 없을 수 있습니다. " +
+                "파일: ${source.absolutePath}\n" +
+                "해결 방법: READ_MEDIA_AUDIO 권한이 부여되어 있는지 확인하세요."
+            } else {
+                "파일을 찾을 수 없습니다: ${source.absolutePath}"
+            }
+            throw IllegalStateException(errorMsg, e)
         } catch (e: java.lang.SecurityException) {
-            android.util.Log.e("CallAnalyzer", "Step 2: 직접 파일 접근 실패 - SecurityException", e)
-            throw IllegalStateException("파일 접근 권한이 없습니다: ${source.absolutePath}", e)
+            android.util.Log.e("CallAnalyzer", "Step 2: FileInputStream 생성 실패 - SecurityException", e)
+            throw IllegalStateException(
+                "파일 접근 권한이 없습니다. Android 10+에서는 다른 앱이 생성한 파일에 직접 접근할 수 없을 수 있습니다. " +
+                "파일: ${source.absolutePath}\n" +
+                "해결 방법: READ_MEDIA_AUDIO 권한이 부여되어 있는지 확인하세요.",
+                e
+            )
         } catch (e: Exception) {
-            android.util.Log.e("CallAnalyzer", "Step 2: 직접 파일 접근 실패", e)
-            throw IllegalStateException("파일 복사 실패: ${e.message} (파일: ${source.absolutePath})", e)
+            android.util.Log.e("CallAnalyzer", "Step 2: FileInputStream 생성 실패", e)
+            // EACCES 오류인지 확인
+            val cause = e.cause
+            if (cause is android.system.ErrnoException && cause.errno == android.system.OsConstants.EACCES) {
+                throw IllegalStateException(
+                    "파일 접근 권한이 없습니다 (EACCES). Android 10+에서는 다른 앱이 생성한 파일에 직접 접근할 수 없을 수 있습니다. " +
+                    "파일: ${source.absolutePath}\n" +
+                    "해결 방법: READ_MEDIA_AUDIO 권한이 부여되어 있는지 확인하세요.",
+                    e
+                )
+            }
+            throw IllegalStateException("파일을 읽을 수 없습니다: ${source.absolutePath}", e)
         }
         
         android.util.Log.i("CallAnalyzer", "========== copyFileDirectly 완료 ==========")
