@@ -102,4 +102,15 @@ object PhishingModule {
     ): PhishingDetectionRepository {
         return PhishingDetectionRepositoryImpl(detectionManager)
     }
+    
+    /**
+     * 통화 기록 Repository 제공
+     */
+    @Provides
+    @Singleton
+    fun provideCallRecordRepository(
+        database: AppDatabase
+    ): com.sajaguys.phishing.core.domain.repository.CallRecordRepository {
+        return com.sajaguys.phishing.core.data.repository.CallRecordRepositoryImpl(database.callRecordDao())
+    }
 }

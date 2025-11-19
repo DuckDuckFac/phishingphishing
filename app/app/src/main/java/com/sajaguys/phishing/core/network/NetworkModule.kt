@@ -126,12 +126,9 @@ object NetworkModule {
         return OkHttpClient.Builder()
             .addInterceptor(retryInterceptor) // 재시도 인터셉터를 먼저 추가
             .addInterceptor(loggingInterceptor)
-            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS) // 연결 타임아웃: 15초 (재시도 포함)
-            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS) // 읽기 타임아웃: 20초
-            .writeTimeout(20, java.util.concurrent.TimeUnit.SECONDS) // 쓰기 타임아웃: 20초
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(60, TimeUnit.SECONDS) // 연결 타임아웃: 60초
+            .readTimeout(120, TimeUnit.SECONDS) // 읽기 타임아웃: 120초
+            .writeTimeout(120, TimeUnit.SECONDS) // 쓰기 타임아웃: 120초
             .build()
     }
     

@@ -2,8 +2,10 @@ package com.sajaguys.phishing.platform.call
 
 import android.content.Context
 import android.util.Log
+import com.sajaguys.phishing.core.data.mapper.toEntity
 import com.sajaguys.phishing.core.domain.model.CallAnalysisResult
 import com.sajaguys.phishing.core.domain.repository.CallAnalysisRepository
+import com.sajaguys.phishing.core.domain.repository.CallRecordRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,10 +39,12 @@ import javax.inject.Singleton
  * 3. 서버로부터 분석 결과(STT + 피싱 탐지) 수신
  * 4. 통화가 끝날 때까지 계속 전송 (위험도와 무관)
  * 5. 전화 종료 시 스냅샷 파일 삭제
+ * 6. 통화 종료 시 최종 분석 결과를 데이터베이스에 저장
  */
 @Singleton
 class CallAnalyzer @Inject constructor(
     private val callAnalysisRepository: CallAnalysisRepository,
+    private val callRecordRepository: CallRecordRepository,
     @ApplicationContext private val context: Context
 ) {
     // 코루틴 예외 핸들러 추가
@@ -76,6 +80,9 @@ class CallAnalyzer @Inject constructor(
     // ViewModel과 공유할 결과 StateFlow
     private val _analysisResult = MutableStateFlow<Result<CallAnalysisResult>?>(null)
     val analysisResult: StateFlow<Result<CallAnalysisResult>?> = _analysisResult.asStateFlow()
+    
+    // 마지막 분석 결과 저장 (통화 종료 시 DB에 저장)
+    private var lastAnalysisResult: CallAnalysisResult? = null
     
     companion object {
         private const val TAG = "CallAnalyzer"
@@ -289,6 +296,13 @@ class CallAnalyzer @Inject constructor(
                 Log.i(TAG, "║ 🔧 파일 복구: ${if (resultWithCount.repaired) "✅ 복구됨" else "❌ 원본 사용"}")
                 Log.i(TAG, "╚════════════════════════════════════════════════════════════════")
                 
+                // 마지막 분석 결과 저장 (통화 종료 시 DB에 저장)
+                lastAnalysisResult = resultWithCount
+                Log.i(TAG, "📝 lastAnalysisResult 업데이트 완료")
+                Log.i(TAG, "   └─ 전화번호: ${resultWithCount.phoneNumber}")
+                Log.i(TAG, "   └─ 날짜: ${resultWithCount.callDate}")
+                Log.i(TAG, "   └─ 시간: ${resultWithCount.callTime}")
+                
                 // StateFlow 업데이트 (ViewModel에서 observe 가능)
                 _analysisResult.value = Result.success(resultWithCount)
                 
@@ -375,11 +389,46 @@ class CallAnalyzer @Inject constructor(
         Log.i(TAG, "╠═══════════════════════════════════════════════════════════════════")
         Log.i(TAG, "║ 📞 통화 ID: $currentCallId")
         Log.i(TAG, "║ 📊 총 스냅샷 수: $snapshotCount")
+        Log.i(TAG, "║ 📊 마지막 분석 결과: ${if (lastAnalysisResult != null) "있음" else "없음"}")
         Log.i(TAG, "╚═══════════════════════════════════════════════════════════════════")
         
         shouldStop = true
         analysisJob?.cancel()
         analysisJob = null
+        
+        // 마지막 분석 결과를 데이터베이스에 저장 (동기적으로 처리)
+        val resultToSave = lastAnalysisResult
+        if (resultToSave != null) {
+            Log.i(TAG, "💾 통화 기록을 데이터베이스에 저장 시작...")
+            Log.i(TAG, "   └─ 전화번호: ${resultToSave.phoneNumber}")
+            Log.i(TAG, "   └─ 날짜: ${resultToSave.callDate}")
+            Log.i(TAG, "   └─ 시간: ${resultToSave.callTime}")
+            Log.i(TAG, "   └─ STT 길이: ${resultToSave.transcriptionText.length}자")
+            
+            analyzerScope.launch {
+                try {
+                    val entity = resultToSave.toEntity()
+                    Log.i(TAG, "   └─ Entity 생성 완료")
+                    
+                    val recordId = callRecordRepository.insertCallRecord(entity)
+                    
+                    Log.i(TAG, "✅ 통화 기록 저장 완료 (ID: $recordId)")
+                    Log.i(TAG, "   └─ 전화번호: ${resultToSave.phoneNumber}")
+                    Log.i(TAG, "   └─ 날짜: ${resultToSave.callDate}")
+                    Log.i(TAG, "   └─ 시간: ${resultToSave.callTime}")
+                    Log.i(TAG, "   └─ 피싱 여부: ${if (resultToSave.isPhishing) "⛔ 피싱 의심" else "✅ 안전"}")
+                    Log.i(TAG, "   └─ STT 텍스트 길이: ${resultToSave.transcriptionText.length}자")
+                } catch (e: Exception) {
+                    Log.e(TAG, "❌ 통화 기록 저장 실패", e)
+                    Log.e(TAG, "   └─ 예외 타입: ${e.javaClass.simpleName}")
+                    Log.e(TAG, "   └─ 예외 메시지: ${e.message}")
+                    e.printStackTrace()
+                }
+            }
+        } else {
+            Log.w(TAG, "⚠️ 저장할 분석 결과가 없습니다 (lastAnalysisResult == null)")
+            Log.w(TAG, "   └─ 서버에서 분석 결과를 받지 못했거나 통화가 너무 짧았을 수 있습니다")
+        }
         
         // 스냅샷 파일 삭제
         try {
@@ -416,8 +465,10 @@ class CallAnalyzer @Inject constructor(
         currentCallMetadata = null
         onResultCallback = null
         snapshotFile = null
+        // lastAnalysisResult는 나중에 초기화 (DB 저장이 완료될 때까지 유지)
+        // lastAnalysisResult = null
         
-        Log.i(TAG, "✅ 통화 분석 종료 완료")
+        Log.i(TAG, "✅ 통화 분석 종료 완료 (DB 저장은 비동기로 진행 중)")
         Log.i(TAG, "")
     }
     

@@ -36,7 +36,7 @@ fun SuspiciousDetectionCard(
                 .padding(20.dp)
         ) {
             Text(
-                text = "오늘 감지된 의심 전화/문자",
+                text = "오늘 탐지한 전화/문자",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color.Black,
@@ -79,7 +79,7 @@ fun SuspiciousDetectionCard(
                         modifier = Modifier.size(24.dp)
                     )
                     Text(
-                        text = "${messageCount}건",
+                        text = if (messageCount >= 0) "${messageCount}건" else "-건",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.Black

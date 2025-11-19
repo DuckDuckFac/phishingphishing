@@ -280,24 +280,36 @@ class CallMonitoringService : Service() {
             stopDirectoryWatcher()
             
             if (!isMonitoring) {
+                Log.i(TAG, "⚠️ onCallEnded: 이미 모니터링 중이 아님")
                 return
             }
             
             serviceScope.launch {
                 try {
-                    Log.i(TAG, "통화 종료 → 분석 종료")
+                    Log.i(TAG, "")
+                    Log.i(TAG, "═══════════════════════════════════════════")
+                    Log.i(TAG, "📞 통화 종료 감지 → 분석 종료 시작")
+                    Log.i(TAG, "═══════════════════════════════════════════")
                     
                     // CallAnalyzer 초기화 확인
                     if (::callAnalyzer.isInitialized) {
+                        Log.i(TAG, "✅ CallAnalyzer 초기화됨 → stopAnalysis() 호출")
                         callAnalyzer.stopAnalysis()
+                        Log.i(TAG, "✅ stopAnalysis() 호출 완료")
+                    } else {
+                        Log.w(TAG, "⚠️ CallAnalyzer가 초기화되지 않음")
                     }
                     
                     isMonitoring = false
                     currentCallId = null
                     observedFiles.clear()
                     fileFound = false
+                    
+                    Log.i(TAG, "✅ onCallEnded 처리 완료")
+                    Log.i(TAG, "")
                 } catch (e: Exception) {
-                    Log.e(TAG, "통화 분석 종료 실패", e)
+                    Log.e(TAG, "❌ 통화 분석 종료 실패", e)
+                    e.printStackTrace()
                     isMonitoring = false
                     currentCallId = null
                     observedFiles.clear()
@@ -305,7 +317,8 @@ class CallMonitoringService : Service() {
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "onCallEnded 실패", e)
+            Log.e(TAG, "❌ onCallEnded 실패", e)
+            e.printStackTrace()
         }
     }
     

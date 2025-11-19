@@ -3,6 +3,7 @@ package com.sajaguys.phishing.feature.detectionhistory.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.sajaguys.phishing.core.domain.repository.CallRecordRepository
 import com.sajaguys.phishing.feature.detectionhistory.state.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,17 +11,22 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
 @HiltViewModel
-class DetectionHistoryViewModel @Inject constructor() : ViewModel() {
+class DetectionHistoryViewModel @Inject constructor(
+    private val callRecordRepository: CallRecordRepository
+) : ViewModel() {
     
     private val _uiState = MutableStateFlow(DetectionHistoryUiState())
     val uiState: StateFlow<DetectionHistoryUiState> = _uiState.asStateFlow()
     
     private val dateFormatter = DateTimeFormatter.ofPattern("yyyy.MM.dd")
     private val dayFormatter = DateTimeFormatter.ofPattern("E", java.util.Locale("ko", "KR"))
+    private val dbDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    private val timeFormatter = DateTimeFormatter.ofPattern("a h:mm", java.util.Locale("ko", "KR"))
     
     init {
         loadDetectionsForDate(LocalDate.now())
@@ -53,6 +59,34 @@ class DetectionHistoryViewModel @Inject constructor() : ViewModel() {
                 // 나중에 상세 리포트 화면으로 이동
                 // TODO: 네비게이션 처리
             }
+            is DetectionHistoryUiEvent.DeleteCallRecord -> {
+                deleteCallRecord(event.recordId)
+            }
+        }
+    }
+    
+    /**
+     * 통화 기록 삭제
+     */
+    private fun deleteCallRecord(recordId: String) {
+        viewModelScope.launch {
+            try {
+                val id = recordId.toLongOrNull()
+                if (id != null) {
+                    android.util.Log.d("DetectionHistoryViewModel", "🗑️ 통화 기록 삭제 시작: ID=$id")
+                    callRecordRepository.deleteCallRecordById(id)
+                    android.util.Log.d("DetectionHistoryViewModel", "✅ 통화 기록 삭제 완료: ID=$id")
+                    
+                    // 현재 날짜의 데이터를 다시 로드하여 UI 업데이트
+                    // Flow를 사용하므로 자동으로 업데이트되지만 명시적으로 호출
+                    loadDetectionsForDate(_uiState.value.selectedDate)
+                } else {
+                    android.util.Log.e("DetectionHistoryViewModel", "❌ 잘못된 레코드 ID: $recordId")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("DetectionHistoryViewModel", "❌ 통화 기록 삭제 실패", e)
+                e.printStackTrace()
+            }
         }
     }
     
@@ -60,37 +94,57 @@ class DetectionHistoryViewModel @Inject constructor() : ViewModel() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             
-            // TODO: 실제 API 호출로 교체
-            // 임시 더미 데이터
-            val callDetections = if (date == LocalDate.now()) {
-                listOf(
-                    DetectionItem(
-                        id = "1",
-                        phoneNumber = "010-1234-5678",
-                        time = "오후 2:45",
-                        riskLevel = RiskLevel.DANGER,
-                        date = date
-                    ),
-                    DetectionItem(
-                        id = "2",
-                        phoneNumber = "010-7777-8888",
-                        time = "오후 3:40",
-                        riskLevel = RiskLevel.CAUTION,
-                        date = date
+            try {
+                // RoomDB에서 해당 날짜의 통화 기록 조회
+                val dateString = date.format(dbDateFormatter)
+                
+                callRecordRepository.getCallRecordsByDate(dateString)
+                    .collect { records ->
+                        val callDetections = records.map { record ->
+                            // 시간 파싱 (HH:mm:ss 형식을 오후/오전 형식으로 변환)
+                            val formattedTime = try {
+                                val time = LocalTime.parse(record.callTime, DateTimeFormatter.ofPattern("HH:mm:ss"))
+                                time.format(timeFormatter)
+                            } catch (e: Exception) {
+                                record.callTime  // 파싱 실패 시 원본 사용
+                            }
+                            
+                            // 위험도 레벨 매핑
+                            val riskLevel = when (record.riskLevel.uppercase()) {
+                                "HIGH", "CRITICAL" -> RiskLevel.DANGER
+                                "MEDIUM", "LOW" -> RiskLevel.CAUTION
+                                else -> RiskLevel.CAUTION  // SAFE도 일단 CAUTION으로 표시
+                            }
+                            
+                            DetectionItem(
+                                id = record.id.toString(),
+                                phoneNumber = record.phoneNumber,
+                                time = formattedTime,
+                                riskLevel = riskLevel,
+                                date = date
+                            )
+                        }
+                        
+                        // 문자는 아직 구현되지 않음
+                        val messageDetections = emptyList<DetectionItem>()
+                        
+                        _uiState.update {
+                            it.copy(
+                                callDetections = callDetections,
+                                messageDetections = messageDetections,
+                                isLoading = false
+                            )
+                        }
+                    }
+            } catch (e: Exception) {
+                android.util.Log.e("DetectionHistoryViewModel", "통화 기록 조회 실패", e)
+                _uiState.update {
+                    it.copy(
+                        callDetections = emptyList(),
+                        messageDetections = emptyList(),
+                        isLoading = false
                     )
-                )
-            } else {
-                emptyList()
-            }
-            
-            val messageDetections = emptyList<DetectionItem>()
-            
-            _uiState.update {
-                it.copy(
-                    callDetections = callDetections,
-                    messageDetections = messageDetections,
-                    isLoading = false
-                )
+                }
             }
         }
     }

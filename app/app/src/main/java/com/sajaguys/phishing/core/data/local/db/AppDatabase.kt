@@ -4,15 +4,21 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import android.content.Context
+import com.sajaguys.phishing.core.data.local.dao.CallRecordDao
+import com.sajaguys.phishing.core.data.local.entity.CallRecordEntity
 import com.sajaguys.phishing.core.data.local.entity.TranscriptionEntity
 
 @Database(
-    entities = [TranscriptionEntity::class],
-    version = 1,
+    entities = [
+        TranscriptionEntity::class,
+        CallRecordEntity::class
+    ],
+    version = 2,  // Entity가 추가되어 버전 업그레이드
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun transcriptionDao(): TranscriptionDao
+    abstract fun callRecordDao(): CallRecordDao
     
     companion object {
         @Volatile
@@ -24,7 +30,11 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "phishing_database"
-                ).build()
+                )
+                    // 버전 업그레이드 시 기존 데이터 유지를 위해 마이그레이션 전략 추가
+                    // 개발 중에는 fallbackToDestructiveMigration() 사용 가능
+                    .fallbackToDestructiveMigration()
+                    .build()
                 INSTANCE = instance
                 instance
             }

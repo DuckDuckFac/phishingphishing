@@ -29,7 +29,7 @@ data class CallAnalysisResult(
             transcriptionText = "",
             isPhishing = false,
             confidence = 0f,
-            riskLevel = "NORMAL",
+            riskLevel = "SAFE",
             reason = "",
             detectedPatterns = emptyList(),
             repaired = false,
