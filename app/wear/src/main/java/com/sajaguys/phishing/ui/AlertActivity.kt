@@ -110,8 +110,9 @@ fun AlertScreen(
     val reason = alertData?.optString("reason") ?: ""
     
     // 위험 등급에 따른 UI 데이터 결정
+    // safe -> 안전, low/medium -> 주의, high/critical -> 위험
     val uiData = when (level.uppercase()) {
-        "SAFE", "LOW" -> CallStatusUiData(
+        "SAFE" -> CallStatusUiData(
             status = CallStatus.SAFE,
             icon = Icons.Default.Check,
             backgroundColor = GreenNormal,
@@ -119,7 +120,7 @@ fun AlertScreen(
             title = "안전",
             message = "안전한 통화입니다."
         )
-        "CAUTION", "MEDIUM" -> CallStatusUiData(
+        "CAUTION", "LOW", "MEDIUM" -> CallStatusUiData(
             status = CallStatus.CAUTION,
             icon = Icons.Default.Warning,
             backgroundColor = OrangeNormal,
@@ -127,7 +128,7 @@ fun AlertScreen(
             title = "주의",
             message = "주의가 필요합니다."
         )
-        "DANGER", "HIGH" -> CallStatusUiData(
+        "DANGER", "HIGH", "CRITICAL" -> CallStatusUiData(
             status = CallStatus.DANGER,
             icon = Icons.Default.Close,
             backgroundColor = RedNormal,
