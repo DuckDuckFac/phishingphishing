@@ -57,6 +57,7 @@ object PhishingModule {
     
     /**
      * 피싱 탐지 매니저 제공 및 초기화
+     * ⚠️ 서버에서 모든 분석을 처리하므로 초기화하지 않음
      */
     @Provides
     @Singleton
@@ -67,8 +68,8 @@ object PhishingModule {
         tfidfPreprocessor: TfidfPreprocessor
     ): PhishingDetectionManager {
         val manager = PhishingDetectionManager(stage1Model, stage2Model, tfidfPreprocessor)
-        // 초기화
-        manager.init(context)
+        // 초기화하지 않음 - 서버에서 모든 분석 처리
+        // manager.init(context)
         return manager
     }
     
@@ -100,5 +101,16 @@ object PhishingModule {
         detectionManager: PhishingDetectionManager
     ): PhishingDetectionRepository {
         return PhishingDetectionRepositoryImpl(detectionManager)
+    }
+    
+    /**
+     * 통화 기록 Repository 제공
+     */
+    @Provides
+    @Singleton
+    fun provideCallRecordRepository(
+        database: AppDatabase
+    ): com.sajaguys.phishing.core.domain.repository.CallRecordRepository {
+        return com.sajaguys.phishing.core.data.repository.CallRecordRepositoryImpl(database.callRecordDao())
     }
 }

@@ -45,6 +45,13 @@ suspend fun stopHrOnWear(m: WatchMessenger) {
     m.send(Paths.HR_STOP, ByteArray(0))
 }
 
+/**
+ * 워치 경고 화면 닫기
+ */
+suspend fun dismissWearAlert(m: WatchMessenger) {
+    m.send(Paths.ALERT_DISMISS, ByteArray(0))
+}
+
 
 
 

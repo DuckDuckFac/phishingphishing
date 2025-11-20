@@ -25,6 +25,7 @@ data class DetectionItem(
 
 enum class RiskLevel {
     DANGER,  // 위험
-    CAUTION  // 주의
+    CAUTION, // 주의
+    SAFE     // 안전
 }
 

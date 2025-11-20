@@ -8,6 +8,9 @@ object Paths {
     /** 폰 → 워치: 보이스피싱 의심 경고 */
     const val ALERT = "/phish/alert"
     
+    /** 폰 → 워치: 경고 화면 닫기 */
+    const val ALERT_DISMISS = "/phish/alert/dismiss"
+    
     /** 폰 → 워치: 연속 심박 측정 시작 */
     const val HR_START = "/hr/start"
     

@@ -1,0 +1,40 @@
+services:
+  m4a-stt:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: m4a-stt-service
+    # Caddy를 통해 접근하므로 포트 노출 불필요 (보안 강화)
+    # 직접 테스트가 필요하면 아래 주석 해제
+    # ports:
+    #   - "8000:8000"
+    environment:
+      - STT_API_KEY=${STT_API_KEY}
+      - STT_API_URL=${STT_API_URL:-https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions}
+      - STT_SERVICE_API_KEY=${STT_SERVICE_API_KEY}
+      - REFERENCE_M4A_PATH=/app/reference.m4a
+    volumes:
+      # 참조 파일 마운트 (필수)
+      - ./reference.m4a:/app/reference.m4a:ro
+    networks:
+      - caddy-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/ai/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    # 리소스 제한 (선택사항)
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '1'
+          memory: 1G
+
+networks:
+  caddy-network:
+    external: true

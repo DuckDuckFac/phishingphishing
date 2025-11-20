@@ -73,6 +73,92 @@ object RecordingFinalizer {
     fun finalizeToPlayable(sourcePath: String, outDir: File): File =
         finalizeToPlayable(File(sourcePath), outDir)
 
+    /**
+     * 원본 파일 형식과 무관하게 무조건 M4A 형식으로 변환
+     * 스냅샷 파일을 서버에 업로드하기 위해 사용
+     */
+    fun finalizeToM4a(source: File, outDir: File): File {
+        try {
+            android.util.Log.i("CallAnalyzer", "========== finalizeToM4a 시작 ==========")
+            android.util.Log.i("CallAnalyzer", "Step 2: 입력 파일 확인 - exists=${source.exists()}, isFile=${source.isFile}, path=${source.absolutePath}, size=${source.length()}")
+            
+            require(source.isFile) { "Source is not a file: ${source.absolutePath}" }
+            require(source.exists()) { "Source file does not exist: ${source.absolutePath}" }
+            require(source.length() > 0) { "Source file is empty: ${source.absolutePath}" }
+            
+            if (!outDir.exists()) {
+                android.util.Log.i("CallAnalyzer", "Step 2: 출력 디렉토리 생성 중: ${outDir.absolutePath}")
+                if (!outDir.mkdirs()) {
+                    throw IllegalStateException("출력 디렉토리를 생성할 수 없습니다: ${outDir.absolutePath}")
+                }
+            }
+
+            // 출력 파일명도 영문으로 (공백, 한글 제거)
+            val timestamp = System.currentTimeMillis()
+            val out = File(outDir, "snapshot_${timestamp}.m4a")
+            
+            android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg M4A 변환 시작")
+            android.util.Log.i("CallAnalyzer", "Step 2: 입력: ${source.absolutePath} (${source.length()} bytes)")
+            android.util.Log.i("CallAnalyzer", "Step 2: 출력: ${out.absolutePath}")
+            
+            // FFmpeg로 m4a로 변환 (원본 형식과 무관하게)
+            val cmd = listOf(
+                "-y",
+                "-i", source.absolutePath,
+                "-c:a", "aac",  // AAC 코덱 사용
+                "-b:a", "128k",  // 비트레이트 설정
+                "-movflags", "+faststart",  // 스트리밍 최적화
+                out.absolutePath
+            )
+
+            // FFmpeg 실행 시도
+            val rc = try {
+                android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 명령어 실행 중...")
+                android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 명령어: ${cmd.joinToString(" ")}")
+                val resultCode = executeFFmpegCommand(cmd)
+                android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 반환 코드: $resultCode")
+                
+                // FFmpeg 성공 확인 (0이면 성공)
+                if (resultCode == 0) {
+                    // 출력 파일이 생성되었는지 확인
+                    if (out.exists() && out.length() > 0) {
+                        android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 성공 - M4A 파일 생성됨 (${out.length()} bytes)")
+                        resultCode
+                    } else {
+                        android.util.Log.w("CallAnalyzer", "Step 2: FFmpeg 성공했지만 M4A 파일이 생성되지 않음")
+                        throw IllegalStateException("FFmpeg succeeded but M4A file not created")
+                    }
+                } else {
+                    // FFmpeg 실패 (음수는 에러 코드)
+                    android.util.Log.e("CallAnalyzer", "Step 2: FFmpeg 실패 - 반환 코드: $resultCode")
+                    throw IllegalStateException("FFmpeg M4A conversion failed with return code: $resultCode")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("CallAnalyzer", "Step 2: FFmpeg M4A 변환 예외 발생", e)
+                android.util.Log.e("CallAnalyzer", "Step 2: FFmpeg 예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
+                e.printStackTrace()
+                throw IllegalStateException("M4A 변환 실패: ${e.message}", e)
+            }
+            
+            if (!out.exists()) {
+                android.util.Log.e("CallAnalyzer", "Step 2: M4A 파일이 생성되지 않음 - rc=$rc")
+                throw IllegalStateException("M4A file was not created. rc=$rc")
+            }
+            
+            android.util.Log.i("CallAnalyzer", "Step 2: M4A 변환 완료 - ${out.absolutePath} (${out.length()} bytes)")
+            android.util.Log.i("CallAnalyzer", "========== finalizeToM4a 완료 ==========")
+            return out
+        } catch (e: Exception) {
+            android.util.Log.e("CallAnalyzer", "========== finalizeToM4a 전체 실패 ==========")
+            android.util.Log.e("CallAnalyzer", "예외 타입: ${e.javaClass.simpleName}, 메시지: ${e.message}")
+            e.printStackTrace()
+            throw e
+        }
+    }
+
+    fun finalizeToM4a(sourcePath: String, outDir: File): File =
+        finalizeToM4a(File(sourcePath), outDir)
+
     // 메타데이터 주입: title/artist/album/date/comment 등 key=value 형태 지원
     fun injectMetadata(target: File, metadata: Map<String, String>): File {
         require(target.isFile) { "Target is not a file: ${target.absolutePath}" }
@@ -144,35 +230,41 @@ object RecordingFinalizer {
      */
     private fun executeFFmpegCommand(args: List<String>): Int {
         val command = args.joinToString(" ")
-        Log.i("RecordingFinalizer", "FFmpeg 명령어 실행: $command")
+        android.util.Log.i("CallAnalyzer", "Step 2: FFmpeg 명령어: $command")
         
         // 여러 패키지를 순서대로 시도
         val results = mutableListOf<Exception>()
         
         // 시도 1: com.arthenica.mobileffmpeg.FFmpeg (가장 일반적)
         try {
+            android.util.Log.i("CallAnalyzer", "Step 2: mobileffmpeg 패키지 시도 중...")
             val ffmpegClass = Class.forName("com.arthenica.mobileffmpeg.FFmpeg")
             val executeMethod = ffmpegClass.getMethod("execute", String::class.java)
+            android.util.Log.i("CallAnalyzer", "Step 2: mobileffmpeg.execute 호출 중... (이 작업은 시간이 걸릴 수 있습니다)")
             val result = executeMethod.invoke(null, command) as? Int
-            Log.i("RecordingFinalizer", "FFmpeg 실행 성공 (mobileffmpeg): rc=$result")
+            android.util.Log.i("CallAnalyzer", "Step 2: mobileffmpeg 실행 완료 - 반환 코드: $result")
             return result ?: -1
         } catch (e: ClassNotFoundException) {
             results.add(e)
-            Log.d("RecordingFinalizer", "com.arthenica.mobileffmpeg.FFmpeg를 찾을 수 없음")
+            android.util.Log.d("CallAnalyzer", "Step 2: mobileffmpeg 패키지 없음, 다음 패키지 시도")
         } catch (e: Exception) {
             results.add(e)
-            Log.w("RecordingFinalizer", "mobileffmpeg 실행 실패", e)
+            android.util.Log.w("CallAnalyzer", "Step 2: mobileffmpeg 실행 실패", e)
         }
         
         // 시도 2: com.arthenica.ffmpegkit.FFmpegKit (여러 메서드 시도)
         try {
+            android.util.Log.i("CallAnalyzer", "Step 2: ffmpegkit 패키지 시도 중...")
             val ffmpegKitClass = Class.forName("com.arthenica.ffmpegkit.FFmpegKit")
             
             // 메서드 1: execute(String[]) - 배열 형태
             try {
+                android.util.Log.i("CallAnalyzer", "Step 2: FFmpegKit.execute(String[]) 시도 중...")
                 val argsArray = args.toTypedArray()
                 val executeMethod = ffmpegKitClass.getMethod("execute", Array<String>::class.java)
+                android.util.Log.i("CallAnalyzer", "Step 2: FFmpegKit.execute 호출 중... (이 작업은 시간이 걸릴 수 있습니다)")
                 val session = executeMethod.invoke(null, argsArray as Any)
+                android.util.Log.i("CallAnalyzer", "Step 2: FFmpegKit.execute 완료, 세션 결과 확인 중...")
                 
                 if (session == null) {
                     Log.w("RecordingFinalizer", "FFmpegKit.execute() returned null session")

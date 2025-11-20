@@ -8,5 +8,6 @@ sealed class DetectionHistoryUiEvent {
     data class NavigateToNextDay(val currentDate: LocalDate) : DetectionHistoryUiEvent()
     data class SelectTab(val tab: DetectionTab) : DetectionHistoryUiEvent()
     data class SelectDetectionItem(val itemId: String) : DetectionHistoryUiEvent()
+    data class DeleteCallRecord(val recordId: String) : DetectionHistoryUiEvent()
 }
 
