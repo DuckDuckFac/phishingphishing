@@ -158,10 +158,7 @@ fun RealtimeCallAnalysisScreen(
                         callId = uiState.callId.ifBlank { result.callId }
                     )
                     // TranscriptionCard(result = result) // STT 결과 화면 숨김
-                    // SnapshotInfoCard(
-                    //     snapshotCount = result.snapshotCount,
-                    //     repaired = result.repaired
-                    // ) // 스냅샷 번호 화면 숨김
+                    // SnapshotInfoCard 숨김 처리됨
                 }
                 
                 // 에러 표시 (항상 하단) - 화면에서 숨김

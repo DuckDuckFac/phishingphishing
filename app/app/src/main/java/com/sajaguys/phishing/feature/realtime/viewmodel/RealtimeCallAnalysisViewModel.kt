@@ -86,13 +86,16 @@ class RealtimeCallAnalysisViewModel @Inject constructor(
     
     /**
      * 워치에 분석 결과 전송
+     * safe -> 안전 (SAFE)
+     * low, medium -> 주의 (CAUTION)
+     * high, critical -> 위험 (DANGER)
      */
     private suspend fun sendToWatch(result: CallAnalysisResult) {
         try {
             // riskLevel을 워치에서 인식할 수 있는 형식으로 변환
             val watchLevel = when (result.riskLevel.uppercase()) {
                 "SAFE" -> "SAFE"
-                "LOW" -> "SAFE"
+                "LOW" -> "CAUTION"
                 "MEDIUM" -> "CAUTION"
                 "HIGH" -> "DANGER"
                 "CRITICAL" -> "DANGER"
