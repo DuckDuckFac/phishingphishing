@@ -1,310 +1,255 @@
-# 📱 피싱 탐지 ONNX 모델 - Android 연동 가이드
-
-> HyperCLOVAX 기반 음성 피싱 탐지 모델의 안드로이드 On-Device AI 구현 매뉴얼
-
----
-
-## 📋 목차
-
-- [프로젝트 개요](#-프로젝트-개요)
-- [제공 파일](#-제공-파일)
-- [기술 스택](#-기술-스택)
-- [시작하기](#-시작하기)
-- [모델 입출력 명세](#-모델-입출력-명세)
-- [프롬프트 형식](#-프롬프트-형식)
-- [구현 가이드](#-구현-가이드)
-- [Python 레퍼런스 코드](#-python-레퍼런스-코드)
-- [주의사항](#-주의사항)
-- [문의](#-문의)
+아래는 **업로드한 발표자료 전체 내용을 기반으로 구성한 GitHub README.md**입니다.
+이미지·차트·다이어그램은 페이지 설명에 따라 문장으로 재구성했고, 핵심 정보만 깔끔하게 담았습니다.
+필요하면 **영문 버전**, **기능별 상세 문서**, **백엔드/AI/앱별 README 분리 버전**도 만들어줄게.
 
 ---
 
-## 🎯 프로젝트 개요
+# 📱 피싱피싱 (PhishingPhishing)
 
-이 프로젝트는 사용자의 통화 내용(텍스트)을 입력받아 AI 모델을 통해 '정상' 또는 '피싱' 여부를 판별하고, 그 이유를 설명하는 기능을 안드로이드 앱에 탑재하는 것을 목표로 합니다.
-
-### 핵심 특징
-
-- ✅ On-Device AI: 서버 없이 기기 내에서 모든 추론 수행
-- ✅ 오프라인 작동: 네트워크 연결 불필요
-- ✅ ONNX Runtime 사용: 크로스 플랫폼 최적화된 모델 실행
-- ✅ 실시간 응답: 빠른 피싱 탐지 및 경고
+**탐지부터 예방, 대응까지 — 올인원 피싱 차단 서비스**
 
 ---
 
-## 📦 제공 파일
+# 🚨 프로젝트 소개
 
-AI 팀으로부터 전달받은 파일 목록입니다. 모든 파일을 `app/src/main/assets/models/float32` 폴더에 포함시켜야 합니다.
+**피싱피싱(PhishingPhishing)** 은
+보이스피싱 피해를 줄이기 위해 **탐지 + 예방 + 대응** 기능을 모두 제공하는 모바일 보안 서비스입니다.
+
+* 📞 **실시간 통화 위험도 탐지**
+* 🎭 **피싱 수법 예방 시뮬레이션**
+* 🆘 **피해 발생 시 대응 매뉴얼 제공**
+
+또한 **웨어러블 기기(Galaxy Watch)** 와 연동하여
+통화 중 화면 확인이 어려운 상황에서도 위험도를 즉시 파악할 수 있습니다.
+
+---
+
+# 📊 기획 배경
+
+### 📌 1. 보이스피싱 피해액 증가
+
+* ’23년: 4,472억
+* ’24년: 8,545억
+* ’25년(1~10월): **1조 566억**
+* 전년 대비 폭발적으로 증가
+
+### 📌 2. 모든 세대가 피해 대상
+
+* 20대 이하: 23.9%
+* 60대: 25.6%
+* 50대: 22.0%
+  → 특정 세대만의 문제가 아님
+
+### 📌 3. 피해자 Pain Point
+
+* “정신이 없어서 제대로 판단 못했어요”
+* “진짜인 줄 알았어요”
+* “어떻게 대응해야 할지 몰랐어요”
+
+### 📌 4. Needs
+
+* 위험 통화 자동 알림
+* 실제 보이스피싱 패턴을 체험
+* 대응 방법을 즉시 확인
+
+---
+
+# 🛠 핵심 기능
+
+## 1) 📞 실시간 보이스피싱 탐지
+
+* 통화 중 오디오 스냅샷 생성 → 서버 전송
+* STT 처리 후 텍스트 분석
+* 위험도 3단계 분류: **안전 / 주의 / 위험**
+* Galaxy Watch에서 위험도 확인 가능
+
+## 2) 🎭 예방 시뮬레이션
+
+* 유명 보이스피싱 시나리오 기반 체험
+* 선택형 체크포인트 구조로 학습 효과 증대
+* 체험 종료 후 리포트 생성 (점수 + 피드백)
+
+## 3) 🆘 피해 대응 가이드
+
+* 피해 발생 시 즉시 해야 할 행동 제공
+* 신고번호 / 계좌정지 / 금융조치 안내
+
+---
+
+# 🏗 전체 아키텍처
 
 ```
-models/float32/
-├── model.onnx              # 핵심 AI 모델 파일
-├── model.onnx_data         # 모델 가중치 데이터 (model.onnx와 동일 폴더 필수)
-├── vocab.json              # 토큰 ID 매핑 정보
-├── merges.txt              # BPE 토크나이저 병합 규칙
-├── tokenizer.json          # 토크나이저 전체 설정
-├── tokenizer_config.json   # 토크나이저 추가 설정
-├── special_tokens_map.json # 특수 토큰 정의
-├── added_tokens.json       # 추가 토큰 정보
-└── config.json             # 모델 구조 정보
-```
-
----
-
-## 🛠 기술 스택
-
-### 필수 의존성
-
-```kotlin
-// build.gradle (Module: app)
-dependencies {
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
-}
-```
-
-### 개발 환경
-
-- 언어: Kotlin
-- 최소 SDK: API 24 (Android 7.0) 이상 권장
-- 권장 기기: RAM 4GB 이상 (모델 크기 약 1~2GB)
-
----
-
-## 🚀 시작하기
-
-### Step 1: 프로젝트 설정
-
-1. 전달받은 모든 파일을 `app/src/main/assets/onnx` 폴더에 복사
-2. `build.gradle`에 ONNX Runtime 의존성 추가
-3. Gradle Sync 실행
-
-### Step 2: 모델 로드 (초기화)
-
-```kotlin
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
-
-val ortEnv = OrtEnvironment.getEnvironment()
-val modelBytes = context.assets.open("models/float32/model.onnx").readBytes()
-val ortSession = ortEnv.createSession(modelBytes, OrtSession.SessionOptions())
-```
-
----
-
-## 📊 모델 입출력 명세
-
-### 입력 (Input)
-
-모델은 매 토큰 생성마다 다음 형식의 텐서를 요구합니다.
-
-| 입력 이름 | 타입 | Shape | 설명 |
-|---------|------|-------|------|
-| `input_ids` | Int64 | `[1, seq_len]` | 토큰화된 ID 배열 |
-| `attention_mask` | Int64 | `[1, seq_len]` | 어텐션 마스크 (1=유효, 0=패딩) |
-| `position_ids` | Int64 | `[1, seq_len]` | 토큰 위치 정보 |
-| `past_key_values.{i}.key` | Float32 | `[1, 8, past_len, 128]` | KV Cache (i=0~23) |
-| `past_key_values.{i}.value` | Float32 | `[1, 8, past_len, 128]` | KV Cache (i=0~23) |
-
-### 출력 (Output)
-
-| 출력 인덱스 | 이름 | 타입 | Shape | 설명 |
-|-----------|------|------|-------|------|
-| 0 | `logits` | Float32 | `[1, seq_len, vocab_size]` | 다음 토큰 확률 분포 |
-| 1~48 | `present_key_values` | Float32 | `[1, 8, seq_len, 128]` | 다음 스텝용 KV Cache |
-
----
-
-## 💬 프롬프트 형식
-
-절대 변경 금지: 모델이 학습한 정확한 형식입니다.
-
-```kotlin
-fun createPrompt(instruction: String, inputText: String): String {
-    return """<|user|>
-$instruction
-$inputText<|endofturn|>
-<|assistant|>
-판정: """
-}
-
-// 사용 예시
-val instruction = "다음 통화 내용을 분석하고 피싱 여부를 판정하세요."
-val userInput = "안녕하세요 금융감독원입니다..."
-val prompt = createPrompt(instruction, userInput)
+User
+ ├── Caddy (Reverse Proxy)
+ ├── Android App / Wear OS App
+ │
+ ├── STT & 탐지서버 (FastAPI)
+ │     ├── Whisper API / untrunc / 모델 추론
+ │
+ ├── 시뮬레이션 서버 (FastAPI + LLM)
+ │
+ ├── Backend (Spring Boot)
+ │     ├── MySQL
+ │     └── Redis
+ │
+ └── Monitoring (PLG Stack)
 ```
 
 ---
 
-## 🔧 구현 가이드
+# 🤖 핵심 기술
 
-### 1️⃣ 토크나이저 구현 (최대 난관)
+## 1) 통화 데이터 확보
 
-BPE(Byte-Pair Encoding) 토크나이저를 Kotlin으로 구현해야 합니다.
+### ❌ Android 정책으로 인해 통화 오디오 접근 불가
 
-필요한 작업:
+* 서드파티 앱은 **통화 녹음 파일에 직접 접근 불가**
+* 실시간 탐지를 위해 접근 방식 필요
 
-- `vocab.json` 파싱: 단어 → ID 맵 생성
-- `merges.txt` 파싱: 토큰 병합 규칙 로드
-- BPE 알고리즘 구현: 문자열 → 토큰 ID 배열 변환
-- 특수 토큰 처리: `<|user|>`, `<|endofturn|>` 등 인식
+### ✔ 해결 과정
 
-대안:
+1. **통화 중 생성되는 임시 녹음 파일을 복사**
+2. 복사된 파일은 구조적으로 손상된 상태 → 복원 필요
+3. **untrunc** 사용하여 MP4 프레임 복구
+4. 복원된 오디오를 STT → LLM 분석 시스템에 전달
 
-- Java/Kotlin용 오픈소스 BPE 라이브러리 검색
-- Python `transformers` 라이브러리 소스코드 분석 후 포팅
-
-### 2️⃣ 추론 루프 (핵심 로직)
-
-```kotlin
-// 의사 코드
-fun runInference(session: OrtSession, prompt: String): String {
-    // 1. 프롬프트 토큰화
-    val inputIds = tokenizer.encode(prompt)
-    
-    // 2. 초기 입력 텐서 생성
-    var ortInputs = createInitialInputs(inputIds)
-    
-    // 3. 반복 생성
-    val generatedIds = mutableListOf<Long>()
-    for (i in 0 until MAX_LENGTH) {
-        // 모델 실행
-        val outputs = session.run(ortInputs)
-        
-        // 다음 토큰 결정
-        val logits = outputs[0]
-        val nextTokenId = argmax(logits)
-        generatedIds.add(nextTokenId)
-        
-        // 종료 조건 확인
-        if (nextTokenId == eosTokenId) break
-        
-        // 다음 입력 준비 (KV Cache 업데이트)
-        ortInputs = updateInputs(nextTokenId, outputs)
-    }
-    
-    // 4. 디코딩
-    return tokenizer.decode(generatedIds)
-}
-```
-
-### 3️⃣ KV Cache 관리
-
-중요: `past_key_values`(입력) ↔ `present_key_values`(출력) 연결이 핵심입니다.
-
-- 초기(t=0): 비어있는 텐서 `[1, 8, 0, 128]` 생성
-- 반복(t>0): 이전 출력의 `present`를 다음 입력의 `past`로 사용
+→ JNI로 on-device 복원을 시도했으나 실패 → 서버 기반 복원으로 방향 전환
 
 ---
 
-## 🐍 Python 레퍼런스 코드
+## 2) STT
 
-전체 로직을 Kotlin으로 포팅하기 위한 기준 코드입니다.
+### Whisper 모델 비교 테스트
 
-```python
-def create_prompt(instruction, input_text):
-    return f"""<|user|>
-{instruction}
-{input_text}<|endofturn|>
-<|assistant|>
-판정: """
+| 모델        | 장점        | 문제                     |
+| --------- | --------- | ---------------------- |
+| Tiny/Base | 작고 빠름     | 한국어 인식률 낮음             |
+| **Small** | 가장 높은 인식률 | on-device 불가, 서버 변환 필요 |
+| Moonshine | 한국어 성능 우수 | 온디바이스 적재 실패            |
 
-def run_inference(session, tokenizer, prompt):
-    inputs = tokenizer(prompt, return_tensors="np")
-    input_ids = inputs['input_ids']
-    attention_mask = inputs['attention_mask']
-    batch_size, seq_len = input_ids.shape
-    position_ids = np.arange(seq_len, dtype=np.int64).reshape(batch_size, -1)
-    
-    ort_inputs = {
-        'input_ids': input_ids,
-        'attention_mask': attention_mask,
-        'position_ids': position_ids
-    }
-    
-    # KV Cache 초기화
-    past_shape = (batch_size, 8, 0, 128)
-    for i in range(24):
-        ort_inputs[f'past_key_values.{i}.key'] = np.empty(past_shape, dtype=np.float32)
-        ort_inputs[f'past_key_values.{i}.value'] = np.empty(past_shape, dtype=np.float32)
-    
-    generated_ids = input_ids.tolist()[0]
-    
-    for _ in range(150):
-        ort_outs = session.run(None, ort_inputs)
-        logits = ort_outs[0][0, -1, :]
-        next_token_id = np.argmax(logits)
-        generated_ids.append(int(next_token_id))
-        
-        if next_token_id == tokenizer.eos_token_id:
-            break
-        
-        # 입력 업데이트
-        ort_inputs['input_ids'] = np.array([[next_token_id]], dtype=np.int64)
-        ort_inputs['position_ids'] = np.array([[seq_len]], dtype=np.int64)
-        seq_len += 1
-        ort_inputs['attention_mask'] = np.append(ort_inputs['attention_mask'], [[1]], axis=1)
-        
-        # KV Cache 업데이트
-        for i in range(24):
-            ort_inputs[f'past_key_values.{i}.key'] = ort_outs[i * 2 + 1]
-            ort_inputs[f'past_key_values.{i}.value'] = ort_outs[i * 2 + 2]
-    
-    output_ids = generated_ids[len(inputs['input_ids'][0]):]
-    return tokenizer.decode(output_ids, skip_special_tokens=True)
-```
+### Whisper.cpp 로컬 모델 테스트
+
+* 변환 속도: **통화 길이보다 더 오래 걸림(110%)**
+* 소형 모델은 빠르나 성능 저하
+  → **결국 서버 API 기반 STT로 결정**
 
 ---
 
-## ⚠️ 주의사항
+## 3) 위험도 평가 (LLM)
 
-1. 프롬프트 형식 엄수: `<|user|>`, `<|endofturn|>`, `<|assistant|>` 토큰과 개행 문자를 정확히 포함해야 합니다.
-2. 메모리 관리: 모델 크기가 크므로 메모리 누수에 주의하세요.
-3. 토큰 ID 일치: Python 토크나이저와 Kotlin 구현의 토큰 ID가 100% 일치해야 합니다.
-4. KV Cache 형태: `past_key_values`의 Shape가 정확히 `[1, 8, past_len, 128]`이어야 합니다.
-5. 성능 테스트: 저사양 기기에서 충분한 테스트가 필요합니다.
+* GPT-5 mini 기반 위험도 판단
+* “위험 단어 기반 판단” → “문맥 분석 기반” 방식으로 향상
+* 텍스트 전체를 보고 문맥적 위험도를 평가
 
 ---
 
-## 🧭 프로젝트 컨벤션 반영 (phishing.mdc)
+# 🧩 AI 기술 상세
 
-- 의존성 방향: `ui → domain ← data` 유지. feature 간 직접 참조 금지.
-- 토크나이저/ONNX 런타임 바인딩:
-  - Android 시스템 연동 및 런타임 관리는 `platform/` 또는 `core/` 하위 전용 패키지에 배치 권장(예: `platform/onnx`).
-  - Domain에는 추론 유스케이스 인터페이스만 노출. 구현체는 data/platform에 위치.
-- ViewModel은 StateFlow(UDF) 기반으로 유스케이스를 호출하고, DesignSystem을 통해 UI 구성.
-- 자산 경로 고정: `app/src/main/assets/models/float32` (다른 feature에서 하드코딩 경로 복제 금지, 상수로 중앙 관리 권장).
+## 1) 시뮬레이션 엔진 — 듀얼 LLM 구조
+
+기존 문제
+
+* 자율 대화 방식: 비자연스러운 대화, 종료 기준 불명확
+  → 교육용으로 부적합
+
+### ✔ 체크포인트 기반 설계
+
+1. 반드시 거쳐야 하는 단계(phase) 설정
+2. 사용자는 자유롭게 말하되
+   다음 단계로 이동할지는 체크포인트에서 판단
+
+### ✔ 듀얼 LLM 채택
+
+| 역할               | 설명                      |
+| ---------------- | ----------------------- |
+| **Intent LLM**   | 사용자의 발화 의도 분석 → JSON 출력 |
+| **Response LLM** | 단계/대화 내역 기반 피싱범 응답 생성   |
+
+장점
+
+* JSON 구조 안정적 유지
+* 모델 역할 분리로 정확도 상승
+* 자연스러운 대화 흐름 구현
 
 ---
 
-## 📮 문의
+# 🧪 탐지 AI 모델 시행착오
 
-- AI/모델 관련: ML 팀 담당자에게 문의
-- 앱 연동/안드로이드: Android 클라이언트 담당자에게 문의
+### 1) 초기 시도
 
-# 피싱피싱 (PhishingPhishing)
+* TF-IDF + Naive Bayes → 문맥 분석 불가
+* BERT 계열(koBERT, DistilBERT 등) → 과도한 false positive
 
-> 음성 피싱(보이스피싱) 사기 피해를 예방하기 위한 모바일 애플리케이션 서비스
+### 2) sLM(Lightweight LM) 실험
 
-## 🚀 주요 기능
+* kanana 2.1b: 성능 좋지만 앱에서 메모리 초과
+* gemma3 1.0b: 기대 이하 성능
+* HyperCLOVA X 0.5b
 
-- 실시간 통화 내용 분석을 통한 피싱 의심 상황 감지
+  * Loss 3.0938 / Perplexity 22.06
+  * 가장 우수한 결과
+  * 하지만 ON-DEVICE 올리자 또 메모리 초과…
 
-## 🛠️ 기술 스택
+결국 **GPT 기반 추론으로 대체**
 
-- **Frontend**: Android (Kotlin, Jetpack Compose)
-- **Backend**: Java 21, Spring Boot 3
-- **Database**: MySQL, MongoDB, Redis
-- **DevOps**: Docker, Docker Compose, GitLab CI/CD
+---
 
-## 🏁 로컬 환경에서 시작하기
+# 🎓 시행착오 & 교훈
+
+### ✔ 1. “온디바이스는 모델만의 문제가 아니다”
+
+* 서버에서는 잘 돌던 모델도
+  → 디바이스에서는 메모리·성능 부족으로 즉시 OOM
+* 하드웨어 제약 고려 필수
+
+### ✔ 2. 기획 단계에서 Feasibility Check가 필수
+
+* 정책 제한
+* 하드웨어 제약
+* 모델 사이즈
+* 런타임 구조
+  → 사전 검증 없으면 리스크 폭발
+
+### ✔ 3. Garbage In, Garbage Out
+
+* 모델만 탓하면 안 된다
+* 최종 성능의 절반은 **데이터 품질**
+
+### ✔ 4. "학습된 탐지 모델"을 적용하지 못한 아쉬움
+
+* 시간 부족으로 LLM 기반 탐지로 대체
+* 제대로 경량 모델 적용 경험 못 한 점이 아쉬움
+
+---
+
+# 📱 화면 구성
+
+
+
+---
+
+# 👥 팀 "사자가이즈" 소개
+
+| 이름  | 역할        |
+| --- | --------- |
+| 윤진  | AI, Infra |
+| 김나영 | BE, AI    |
+| 서일훈 | BE, AI    |
+| 안덕현 | Android   |
+| 이순재 | Android   |
+| 이하연 | Android   |
+
+---
+
+# 🏁 로컬 환경에서 시작하기
 
 로컬 환경에서 Docker를 사용하여 전체 서비스를 실행할 수 있습니다.
 
-### 1. 사전 준비
+## 1. 사전 준비
 
 - [Docker](https://www.docker.com/get-started)가 설치되어 있어야 합니다.
 
-### 2. 환경 변수 설정
+## 2. 환경 변수 설정
 
 프로젝트 루트 디렉토리에서 `.env.local.example` 파일을 복사하여 `.env` 파일을 생성합니다.
 
@@ -320,7 +265,7 @@ cp .env.local.example .env
 
 일부 환경 변수(예: `JWT_SECRET_KEY`)는 Base64로 인코딩된 문자열이어야 합니다. `.env.local.example` 파일을 참조하여 형식에 맞게 입력해주세요.
 
-### 3. 서비스 실행
+## 3. 서비스 실행
 
 아래 명령어를 실행하여 백엔드와 데이터베이스 등 모든 서비스를 시작합니다.
 
@@ -330,7 +275,7 @@ cp .env.local.example .env
 docker compose -f docker-compose.local.yml --env-file .env up --build -d
 ```
 
-### 4. 서비스 종료
+## 4. 서비스 종료
 
 실행 중인 모든 서비스를 중지하고 컨테이너를 삭제하려면 아래 명령어를 사용합니다.
 
@@ -349,13 +294,3 @@ docker compose -f docker-compose.local.yml down -v
 백엔드 서비스가 실행되면, 아래 주소에서 Swagger API 문서를 확인할 수 있습니다.
 
 - **Swagger UI**: [http://localhost:8080/swagger-ui/index.html](http://localhost:8080/swagger-ui/index.html)
-
-## 📂 디렉토리 구조
-
-```
-.
-├── app/         # 안드로이드 애플리케이션 소스 코드
-├── backend/     # Spring Boot 백엔드 API 서버 소스 코드
-├── document/    # 프로젝트 관련 문서 (ERD, 기능 명세서 등)
-└── infra/       # GitLab Runner 등 인프라 관련 설정
-```
