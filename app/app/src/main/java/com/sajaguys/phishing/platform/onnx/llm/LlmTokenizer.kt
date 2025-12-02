@@ -18,11 +18,13 @@ class LlmTokenizer(
 ) {
     companion object {
         // 입력 텍스트 최대 길이 (너무 긴 입력으로 인한 OOM 방지용)
-        private const val MAX_INPUT_CHARS = 4000
+        // CHANGED: 분류 용도에 맞게 4000 → 1024로 축소
+        private const val MAX_INPUT_CHARS = 1024
         // 토큰 ID 리스트 초기 용량 상한
         private const val MAX_ARRAYLIST_CAP = 4096
         // 전체 토큰 개수 상한 (이 이상은 잘라서 사용)
-        private const val MAX_TOKENS = 16_384
+        // CHANGED: 분류 용도에 맞게 16_384 → 2048로 축소
+        private const val MAX_TOKENS = 2048
         // BPE 캐시 최대 엔트리 수
         private const val MAX_BPE_CACHE_SIZE = 50_000
         // BPE word 리스트 최대 크기 (ArrayList.grow() 전에 체크)

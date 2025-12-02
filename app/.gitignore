@@ -33,3 +33,4 @@ app/src/main/assets/stt/whisper.cpp/
 # Onnx 모델 파일 (하위 디렉토리 포함)
 app/src/main/assets/models/**/*.onnx
 app/src/main/assets/models/**/*.json
+app/src/main/assets/models/float32/**

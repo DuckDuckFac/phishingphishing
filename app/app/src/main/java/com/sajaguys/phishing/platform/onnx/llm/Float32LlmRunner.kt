@@ -236,91 +236,292 @@ class Float32LlmRunner(
     }
 
     /**
-     * 단일 step 생성 (KV 캐시 미사용):
-     * - evaluatePromptOnce를 사용하여 프롬프트의 마지막 토큰 logits를 얻고
-     * - argmax로 다음 토큰 ID 하나를 선택하여 반환
-     * - 간단한 분류 용도에 적합
+     * 멀티 스텝 생성 (KV 캐시 사용):
+     * - 첫 step: 프롬프트 전체 처리
+     * - 이후 step: 생성된 토큰을 입력으로 사용하여 계속 생성
+     * - maxTokens 또는 EOS 토큰 도달 시 중단
      */
     fun generate(prompt: String, maxTokens: Int = 64): String { // CHANGED
-        Log.d("Float32LlmRunner", "=== generate(단일 step 모드) 시작 ===")  // CHANGED
+        Log.d("Float32LlmRunner", "=== generate(멀티 step 모드) 시작 ===")  // CHANGED
         Log.d("Float32LlmRunner", "프롬프트: '$prompt'")                  // CHANGED
+        Log.d("Float32LlmRunner", "maxTokens: $maxTokens") // CHANGED
 
         check(isReady()) { "Float32LlmRunner is not initialized" }       // CHANGED
 
         val tok = tokenizer!!                                            // CHANGED
-        // evaluatePromptOnce는 [vocab_size] FloatArray를 반환한다고 가정  // CHANGED
-        val logits = evaluatePromptOnce(prompt)                          // CHANGED
+        val eosId = tok.eosId() // CHANGED
+        Log.d("Float32LlmRunner", "eosId: $eosId") // CHANGED
 
-        // 마지막 토큰의 logits이 그대로 넘어왔으므로 바로 argmax 적용    // CHANGED
-        val nextId = argmax(logits)                                      // CHANGED
+        // 프롬프트 인코딩 // CHANGED
+        Log.d("Float32LlmRunner", "토크나이저 인코딩 시작...") // CHANGED
+        val promptIds: LongArray = try { // CHANGED
+            tok.encode(prompt).map { it.toLong() }.toLongArray() // CHANGED
+        } catch (e: Exception) { // CHANGED
+            Log.e("Float32LlmRunner", "토크나이저 인코딩 실패", e) // CHANGED
+            throw RuntimeException("토크나이저 인코딩 실패", e) // CHANGED
+        } // CHANGED
+        Log.d("Float32LlmRunner", "인코딩된 프롬프트 토큰 개수: ${promptIds.size}") // CHANGED
+        require(promptIds.isNotEmpty()) { "토크나이저 인코딩 결과가 비어있습니다." } // CHANGED
 
-        val ids = intArrayOf(nextId)                                     // CHANGED
-        val text = tok.decode(ids)                                       // CHANGED
+        val generated = ArrayList<Long>() // CHANGED
+        var pastTensors: MutableMap<String, OnnxTensor>? = null // CHANGED
+        var positionOffset = 0L // CHANGED
 
-        Log.d("Float32LlmRunner", "generate 결과 토큰 ID=$nextId, 텍스트='$text'") // CHANGED
-        return text                                                      // CHANGED
+        try { // CHANGED
+            // ======================= 첫 step: 프롬프트 전체 ======================= // CHANGED
+            Log.d("Float32LlmRunner", "=== 첫 step 실행 ===") // CHANGED
+            val seqLen = promptIds.size // CHANGED
+            val attentionMask = LongArray(seqLen) { 1L } // CHANGED
+            val positionIds = LongArray(seqLen) { (positionOffset + it).toLong() } // CHANGED
+
+            Log.d("Float32LlmRunner", "runStep 호출: step=0, seqLen=${promptIds.size}, pastNull=${true}") // CHANGED
+            val result0 = runStep( // CHANGED
+                inputIds = promptIds, // CHANGED
+                attentionMask = attentionMask, // CHANGED
+                positionIds = positionIds, // CHANGED
+                pastTensors = null      // 첫 step이므로 null // CHANGED
+            ) // CHANGED
+
+            // logits 읽기 // CHANGED
+            val logitsTensorRaw = result0.get("logits") // CHANGED
+            val logitsTensor: OnnxTensor = when (logitsTensorRaw) { // CHANGED
+                is java.util.Optional<*> -> { // CHANGED
+                    @Suppress("UNCHECKED_CAST") // CHANGED
+                    (logitsTensorRaw as java.util.Optional<OnnxValue>).orElse(null) as? OnnxTensor // CHANGED
+                        ?: throw IllegalStateException("logits 텐서를 가져올 수 없습니다(Optional 비어 있음)") // CHANGED
+                } // CHANGED
+                is OnnxTensor -> logitsTensorRaw // CHANGED
+                else -> throw IllegalStateException("logits 출력이 OnnxTensor가 아닙니다: ${logitsTensorRaw?.javaClass}") // CHANGED
+            } // CHANGED
+
+            val logits = logitsTensor.value as Array<Array<FloatArray>> // CHANGED
+            Log.d("Float32LlmRunner", "logits shape: [${logits.size}, ${logits[0].size}, ${logits[0][0].size}]") // CHANGED
+
+            val nextId0 = argmax(logits[0].last()) // CHANGED
+            generated += nextId0.toLong() // CHANGED
+            Log.d("Float32LlmRunner", "첫 step 예측 토큰 ID: $nextId0") // CHANGED
+
+            // logits 텐서 정리 // CHANGED
+            try { // CHANGED
+                logitsTensor.close() // CHANGED
+            } catch (e: Exception) { // CHANGED
+                Log.w("Float32LlmRunner", "logits 텐서 close 실패(첫 step): ${e.message}") // CHANGED
+            } // CHANGED
+
+            // present.* → past_key_values.* 매핑 // CHANGED
+            pastTensors = buildPastFromPresent(result0) // CHANGED
+            positionOffset += seqLen // CHANGED
+
+            // result0 정리 // CHANGED
+            try { // CHANGED
+                val outputNames = session!!.outputNames.toList() // CHANGED
+                outputNames.forEach { name -> // CHANGED
+                    if (name == "logits") return@forEach // CHANGED
+                    if (name.startsWith("present.")) { // CHANGED
+                        // pastTensors로 가져간 것이라 여기서 닫지 않음 // CHANGED
+                        return@forEach // CHANGED
+                    } // CHANGED
+                    val v = result0.get(name) // CHANGED
+                    val t: OnnxTensor? = when (v) { // CHANGED
+                        is java.util.Optional<*> -> { // CHANGED
+                            @Suppress("UNCHECKED_CAST") // CHANGED
+                            (v as java.util.Optional<OnnxValue>).orElse(null) as? OnnxTensor // CHANGED
+                        } // CHANGED
+                        is OnnxTensor -> v // CHANGED
+                        else -> null // CHANGED
+                    } // CHANGED
+                    t?.let { // CHANGED
+                        try { // CHANGED
+                            it.close() // CHANGED
+                        } catch (e: Exception) { // CHANGED
+                            Log.w("Float32LlmRunner", "출력 텐서 close 실패(첫 step): $name, ${e.message}") // CHANGED
+                        } // CHANGED
+                    } // CHANGED
+                } // CHANGED
+            } catch (e: Exception) { // CHANGED
+                Log.w("Float32LlmRunner", "첫 step 결과 정리 중 예외: ${e.message}") // CHANGED
+            } finally { // CHANGED
+                try { // CHANGED
+                    result0.close() // CHANGED
+                } catch (_: Exception) {} // CHANGED
+            } // CHANGED
+
+            // 이미 maxTokens 1개만 원하면 여기서 끝 // CHANGED
+            if (maxTokens <= 1) { // CHANGED
+                val genArray = generated.map { it.toInt() }.toIntArray() // CHANGED
+                Log.d("Float32LlmRunner", "생성 완료(1 step): ${generated.size}개 토큰") // CHANGED
+                return tok.decode(genArray) // CHANGED
+            } // CHANGED
+
+            // ======================= 이후 step: 1토큰씩 생성 ======================= // CHANGED
+            var lastId = generated.last().toLong() // CHANGED
+
+            for (step in 1 until maxTokens) { // CHANGED
+                if (eosId != null && lastId.toInt() == eosId) { // CHANGED
+                    Log.d("Float32LlmRunner", "eos 토큰 감지 → 생성 중단 (step=$step)") // CHANGED
+                    break // CHANGED
+                } // CHANGED
+
+                val inputIdsStep = longArrayOf(lastId) // CHANGED
+                val attentionMask = longArrayOf(1L) // CHANGED
+                val positionIds = longArrayOf(positionOffset) // CHANGED
+                Log.d( // CHANGED
+                    "Float32LlmRunner", // CHANGED
+                    "=== step $step 실행 (inputId=$lastId, positionOffset=$positionOffset) ===" // CHANGED
+                ) // CHANGED
+
+                val result = runStep( // CHANGED
+                    inputIds = inputIdsStep, // CHANGED
+                    attentionMask = attentionMask, // CHANGED
+                    positionIds = positionIds, // CHANGED
+                    pastTensors = pastTensors // CHANGED
+                ) // CHANGED
+
+                // 이전 step의 past 텐서들 닫기 // CHANGED
+                pastTensors?.forEach { (name, tensor) -> // CHANGED
+                    try { // CHANGED
+                        tensor.close() // CHANGED
+                    } catch (e: Exception) { // CHANGED
+                        Log.w("Float32LlmRunner", "past 텐서 close 실패: $name, ${e.message}") // CHANGED
+                    } // CHANGED
+                } // CHANGED
+
+                // logits // CHANGED
+                val logitsTensorRaw2 = result.get("logits") // CHANGED
+                val logitsTensor2: OnnxTensor = when (logitsTensorRaw2) { // CHANGED
+                    is java.util.Optional<*> -> { // CHANGED
+                        @Suppress("UNCHECKED_CAST") // CHANGED
+                        (logitsTensorRaw2 as java.util.Optional<OnnxValue>).orElse(null) as? OnnxTensor // CHANGED
+                            ?: throw IllegalStateException("logits 텐서를 가져올 수 없습니다(Optional 비어 있음)") // CHANGED
+                    } // CHANGED
+                    is OnnxTensor -> logitsTensorRaw2 // CHANGED
+                    else -> throw IllegalStateException("logits 출력이 OnnxTensor가 아닙니다: ${logitsTensorRaw2?.javaClass}") // CHANGED
+                } // CHANGED
+
+                val logits2 = logitsTensor2.value as Array<Array<FloatArray>> // CHANGED
+                val nextId = argmax(logits2[0].last()) // CHANGED
+                generated += nextId.toLong() // CHANGED
+                lastId = nextId.toLong() // CHANGED
+                positionOffset += 1L // CHANGED
+
+                Log.d("Float32LlmRunner", "step $step 예측 토큰 ID: $nextId") // CHANGED
+
+                try { // CHANGED
+                    logitsTensor2.close() // CHANGED
+                } catch (e: Exception) { // CHANGED
+                    Log.w("Float32LlmRunner", "logits 텐서 close 실패(step=$step): ${e.message}") // CHANGED
+                } // CHANGED
+
+                // 새 past 세팅 // CHANGED
+                pastTensors = buildPastFromPresent(result) // CHANGED
+
+                // 나머지 출력 텐서들 정리 // CHANGED
+                try { // CHANGED
+                    val outputNames = session!!.outputNames.toList() // CHANGED
+                    outputNames.forEach { name -> // CHANGED
+                        if (name == "logits") return@forEach // CHANGED
+                        if (name.startsWith("present.")) { // CHANGED
+                            // pastTensors로 가져간 것이라 여기서 닫지 않음 // CHANGED
+                            return@forEach // CHANGED
+                        } // CHANGED
+                        val v = result.get(name) // CHANGED
+                        val t: OnnxTensor? = when (v) { // CHANGED
+                            is java.util.Optional<*> -> { // CHANGED
+                                @Suppress("UNCHECKED_CAST") // CHANGED
+                                (v as java.util.Optional<OnnxValue>).orElse(null) as? OnnxTensor // CHANGED
+                            } // CHANGED
+                            is OnnxTensor -> v // CHANGED
+                            else -> null // CHANGED
+                        } // CHANGED
+                        t?.let { // CHANGED
+                            try { // CHANGED
+                                it.close() // CHANGED
+                            } catch (e: Exception) { // CHANGED
+                                Log.w("Float32LlmRunner", "출력 텐서 close 실패(step=$step): $name, ${e.message}") // CHANGED
+                            } // CHANGED
+                        } // CHANGED
+                    } // CHANGED
+                } catch (e: Exception) { // CHANGED
+                    Log.w("Float32LlmRunner", "step $step 결과 정리 중 예외: ${e.message}") // CHANGED
+                } finally { // CHANGED
+                    try { // CHANGED
+                        result.close() // CHANGED
+                    } catch (_: Exception) {} // CHANGED
+                } // CHANGED
+            } // CHANGED
+
+        } finally { // CHANGED
+            // 마지막 pastTensors 정리 // CHANGED
+            pastTensors?.forEach { (name, tensor) -> // CHANGED
+                try { // CHANGED
+                    tensor.close() // CHANGED
+                } catch (e: Exception) { // CHANGED
+                    Log.w("Float32LlmRunner", "마무리 단계 past 텐서 close 실패: $name, ${e.message}") // CHANGED
+                } // CHANGED
+            } // CHANGED
+        } // CHANGED
+
+        val genArray = generated.map { it.toInt() }.toIntArray() // CHANGED
+        Log.d("Float32LlmRunner", "생성 완료: ${generated.size}개 토큰") // CHANGED
+        return tok.decode(genArray) // CHANGED
     }
 
-    // ======================= KV 캐시 관련 코드 (현재 미사용, 주석 처리) =======================
-    // 아래 코드들은 generate()에서 더 이상 사용하지 않지만, 최소 변경을 위해 주석 처리로 유지
-    // 필요시 나중에 다시 활성화 가능
+    // ======================= KV 캐시 관련 코드 ======================= // CHANGED
 
-    /*
-    // CHANGED: KV 캐시 관련 헬퍼 함수 (현재 미사용)
-    private fun buildPastFromPresent(result: OrtSession.Result): MutableMap<String, OnnxTensor> {
-            val past = mutableMapOf<String, OnnxTensor>()
-            val envLocal = env ?: throw IllegalStateException("OrtEnvironment is null")
+    // CHANGED: KV 캐시 관련 헬퍼 함수 (멀티 스텝 생성에 사용) // CHANGED
+    private fun buildPastFromPresent(result: OrtSession.Result): MutableMap<String, OnnxTensor> { // CHANGED
+        val past = mutableMapOf<String, OnnxTensor>() // CHANGED
+        val envLocal = env ?: throw IllegalStateException("OrtEnvironment is null") // CHANGED
 
-            for (layer in 0..23) {
-                for (kind in listOf("key", "value")) {
-                    val presentName = "present.$layer.$kind"
-                    val pastName = "past_key_values.$layer.$kind"
+        for (layer in 0..23) { // CHANGED
+            for (kind in listOf("key", "value")) { // CHANGED
+                val presentName = "present.$layer.$kind" // CHANGED
+                val pastName = "past_key_values.$layer.$kind" // CHANGED
 
-                    val raw = result.get(presentName) ?: continue
+                val raw = result.get(presentName) ?: continue // CHANGED
 
-                    val presentTensor: OnnxTensor? = when (raw) {
-                        is java.util.Optional<*> -> {
-                            @Suppress("UNCHECKED_CAST")
-                            (raw as java.util.Optional<OnnxValue>).orElse(null) as? OnnxTensor
-                        }
-                        is OnnxTensor -> raw
-                        is OnnxValue -> raw as? OnnxTensor
-                        else -> null
-                    }
+                val presentTensor: OnnxTensor? = when (raw) { // CHANGED
+                    is java.util.Optional<*> -> { // CHANGED
+                        @Suppress("UNCHECKED_CAST") // CHANGED
+                        (raw as java.util.Optional<OnnxValue>).orElse(null) as? OnnxTensor // CHANGED
+                    } // CHANGED
+                    is OnnxTensor -> raw // CHANGED
+                    is OnnxValue -> raw as? OnnxTensor // CHANGED
+                    else -> null // CHANGED
+                } // CHANGED
 
-                    if (presentTensor == null) {
-                        Log.w("Float32LlmRunner", "present 출력에서 텐서를 가져오지 못함: $presentName")
-                        continue
-                    }
+                if (presentTensor == null) { // CHANGED
+                    Log.w("Float32LlmRunner", "present 출력에서 텐서를 가져오지 못함: $presentName") // CHANGED
+                    continue // CHANGED
+                } // CHANGED
 
-                    val tInfo = presentTensor.info as TensorInfo
-                    val shape = tInfo.shape
+                val tInfo = presentTensor.info as TensorInfo // CHANGED
+                val shape = tInfo.shape // CHANGED
 
-                    // value는 보통 float[][][][] 형태 (Kotlin: Array<Array<Array<FloatArray>>>)
-                    @Suppress("UNCHECKED_CAST")
-                    val data = presentTensor.value as Array<Array<Array<FloatArray>>>
+                // value는 보통 float[][][][] 형태 (Kotlin: Array<Array<Array<FloatArray>>>) // CHANGED
+                @Suppress("UNCHECKED_CAST") // CHANGED
+                val data = presentTensor.value as Array<Array<Array<FloatArray>>> // CHANGED
 
-                    // 2) 여기서 "새 텐서"를 만든다. (allocator 인자 X)
-                    val pastTensor = OnnxTensor.createTensor(envLocal, data as Any)
+                // 2) 여기서 "새 텐서"를 만든다. (allocator 인자 X) // CHANGED
+                val pastTensor = OnnxTensor.createTensor(envLocal, data as Any) // CHANGED
 
-                    // 원래 present 텐서는 바로 닫아도 됨
-                    try {
-                        presentTensor.close()
-                    } catch (e: Exception) {
-                        Log.w("Float32LlmRunner", "present 텐서 close 실패: $presentName, ${e.message}")
-                    }
+                // 원래 present 텐서는 바로 닫아도 됨 // CHANGED
+                try { // CHANGED
+                    presentTensor.close() // CHANGED
+                } catch (e: Exception) { // CHANGED
+                    Log.w("Float32LlmRunner", "present 텐서 close 실패: $presentName, ${e.message}") // CHANGED
+                } // CHANGED
 
-                    past[pastName] = pastTensor
-                    Log.d(
-                        "Float32LlmRunner",
-                        "present → past 복사: $presentName → $pastName, shape=${shape.contentToString()}"
-                    )
-                }
-            }
+                past[pastName] = pastTensor // CHANGED
+                Log.d( // CHANGED
+                    "Float32LlmRunner", // CHANGED
+                    "present → past 복사: $presentName → $pastName, shape=${shape.contentToString()}" // CHANGED
+                ) // CHANGED
+            } // CHANGED
+        } // CHANGED
 
-            return past
-        }
-    */
+        return past // CHANGED
+    } // CHANGED
 
     private fun runStep(
         inputIds: LongArray,
