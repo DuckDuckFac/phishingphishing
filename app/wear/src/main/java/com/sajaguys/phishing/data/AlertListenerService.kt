@@ -29,6 +29,7 @@ class AlertListenerService : WearableListenerService() {
         
         when (event.path) {
             Paths.ALERT -> handleAlert(event)
+            Paths.ALERT_DISMISS -> handleAlertDismiss()
             Paths.HR_START -> handleHrStart(event)
             Paths.HR_STOP -> handleHrStop()
         }
@@ -50,6 +51,18 @@ class AlertListenerService : WearableListenerService() {
             putExtra("payload", payload)
         }
         
+        startActivity(intent)
+    }
+    
+    /**
+     * 경고 화면 닫기 명령 처리
+     */
+    private fun handleAlertDismiss() {
+        Log.i(TAG, "Alert dismiss received, closing AlertActivity if visible")
+        val intent = Intent(this, AlertActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("dismiss", true)
+        }
         startActivity(intent)
     }
     

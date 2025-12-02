@@ -32,6 +32,7 @@ android {
         // local.properties에서 읽기
         val kakaoKey = properties.getProperty("KAKAO_APP_KEY", "YOUR_KEY_HERE")
         val baseUrl = properties.getProperty("BASE_URL", "http://10.0.2.2:8080")
+        val apiKey = properties.getProperty("x-api-key", "")
 
         // manifestPlaceholders 설정
         manifestPlaceholders["KAKAO_APP_KEY"] = kakaoKey
@@ -39,6 +40,7 @@ android {
         // BuildConfig 설정
         buildConfigField("String", "KAKAO_APP_KEY", "\"$kakaoKey\"")
         buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
+        buildConfigField("String", "API_KEY", "\"$apiKey\"")
         
         // CMake 설정 (Whisper JNI)
         externalNativeBuild {

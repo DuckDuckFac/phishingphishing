@@ -55,6 +55,12 @@ fun HomeScreen(
     val session = rememberSessionState()
     var showLoginRequiredDialog by remember { mutableStateOf(false) }
     
+    // 화면 재진입 시 데이터 새로고침
+    LaunchedEffect(Unit) {
+        android.util.Log.d("HomeScreen", "🏠 HomeScreen 진입 - 데이터 새로고침")
+        viewModel.refreshData()
+    }
+    
     // 이미지 캐러셀용 페이저 상태 (나중에 실제 이미지 리스트로 교체)
     val pagerState = rememberPagerState(pageCount = { 3 }) // TODO: 실제 이미지 개수로 변경
     
@@ -194,7 +200,7 @@ private fun testRecordingRecovery(context: android.content.Context, coroutineSco
             
             runCatching {
                 // 복구 실행
-                val out = RecordingSnapshotter.snapshotAndFinalize(broken, dir, dir)
+                val out = RecordingSnapshotter.snapshotAndFinalize(broken, dir, dir, context)
                 
                 Log.i("REC-TEST", "=== 복구 완료 ===")
                 Log.i("REC-TEST", "출력 파일: ${out.absolutePath}")
